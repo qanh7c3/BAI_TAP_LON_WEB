@@ -262,6 +262,10 @@ button[type="submit"]:hover, .btn-order:hover, .btn-catering:hover, .voucher-but
 .member-card.silver { border-color: #b8c0c8; }
 .member-card.gold { border-color: #f5b301; }
 .member-card.diamond { border-color: #38b6ff; }
+.member-card.current-rank { border-width: 5px; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); }
+.member-card.silver.current-rank { border-color: #5c6670; }
+.member-card.gold.current-rank { border-color: #d49600; }
+.member-card.diamond.current-rank { border-color: #0077cc; }
 .member-icon { font-size: 48px; }
 .member-desc { color: var(--muted); margin-top: 0; }
 .member-benefits { text-align: left; margin: 16px 0; }

@@ -205,8 +205,13 @@ ob_start();
             <div class="cart-summary">
                 <h2>Tổng đơn hàng</h2>
                 <form method="post" action="giohang.php" style="margin-bottom:12px;">
-                    <label>Mã khuyến mãi:</label>
-                    <input type="text" name="voucher_code" value="<?= htmlspecialchars($voucher_code) ?>" placeholder="VD: DOOF10" style="width:100%; margin:4px 0;">
+                    <label for="voucher_code">Mã khuyến mãi:</label>
+                    <select id="voucher_code" name="voucher_code" style="width:100%; margin:4px 0; padding:8px;">
+                        <option value="" <?= $voucher_code === '' ? 'selected' : '' ?>>-- Chọn mã khuyến mãi --</option>
+                        <option value="DOOF10" <?= $voucher_code === 'DOOF10' ? 'selected' : '' ?>>DOOF10 - Giảm 10% (đơn từ 100.000đ)</option>
+                        <option value="DOOF20" <?= $voucher_code === 'DOOF20' ? 'selected' : '' ?>>DOOF20 - Giảm 20.000đ (đơn từ 150.000đ)</option>
+                        <option value="DOOF30" <?= $voucher_code === 'DOOF30' ? 'selected' : '' ?>>DOOF30 - Giảm 30% (đơn từ 250.000đ)</option>
+                    </select>
                     <button type="submit" name="apply_voucher" value="1">Áp dụng mã</button>
                     <?php if ($voucher_msg): ?>
                         <p style="font-size:13px; color:#555;"><?= htmlspecialchars($voucher_msg) ?></p>
@@ -283,19 +288,23 @@ ob_start();
                 <label>Phương thức thanh toán</label>
                 <div class="payment-method">
                     <label class="payment-option">
-                        <input type="radio" name="thanhtoan" value="COD" <?= $data['thanhtoan'] === 'COD' ? 'checked' : '' ?>>
+                        <input type="radio" name="thanhtoan" value="COD" <?= $data['thanhtoan'] === 'COD' ? 'checked' : '' ?> onchange="document.getElementById('qr-order-box').style.display='none'">
                         <div>
                             <strong>Tiền mặt khi nhận</strong>
                             <p>COD - Thanh toán khi nhận hàng</p>
                         </div>
                     </label>
                     <label class="payment-option">
-                        <input type="radio" name="thanhtoan" value="QR" <?= $data['thanhtoan'] === 'QR' ? 'checked' : '' ?>>
+                        <input type="radio" name="thanhtoan" value="QR" <?= $data['thanhtoan'] === 'QR' ? 'checked' : '' ?> onchange="document.getElementById('qr-order-box').style.display='block'">
                         <div>
                             <strong>Chuyển khoản QR</strong>
                             <p>Thanh toán qua mã ngân hàng</p>
                         </div>
                     </label>
+                </div>
+                <div id="qr-order-box" style="display:<?= $data['thanhtoan'] === 'QR' ? 'block' : 'none' ?>; text-align:center; margin-top:12px;">
+                    <p style="margin:0 0 8px; font-weight:600;">Quét mã QR để thanh toán:</p>
+                    <img src="anh html/images/qr-thanhtoan.jpg" alt="Mã QR thanh toán" style="max-width:260px; border-radius:8px; border:1px solid #ddd;">
                 </div>
             </div>
 

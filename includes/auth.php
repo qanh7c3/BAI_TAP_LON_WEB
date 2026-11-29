@@ -53,4 +53,19 @@ function register_user($username, $password, $fullname, $phone, $member_rank)
     $query = mysqli_query($conn, $sql);
     return $query;
 }
+
+function upgrade_member_rank($user_id, $new_rank)
+{
+    global $conn;
+    connect_db();
+
+    $user_id = (int)$user_id;
+    $new_rank = mysqli_real_escape_string($conn, $new_rank);
+    $sql = "UPDATE users SET member_rank = '$new_rank' WHERE user_id = $user_id";
+    $query = mysqli_query($conn, $sql);
+    if ($query && isset($_SESSION['user'])) {
+        $_SESSION['user']['member_rank'] = $new_rank;
+    }
+    return $query;
+}
 ?>

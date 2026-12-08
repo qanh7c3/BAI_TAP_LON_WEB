@@ -1,0 +1,259 @@
+<?php
+/**
+ * Bộ chuẩn hóa và kiểm tra dữ liệu đầu vào dùng chung cho toàn hệ thống Doof Food.
+ */
+
+function normalize_whitespace($str) {
+    $str = trim((string)$str);
+    return preg_replace('/\s+/u', ' ', $str);
+}
+
+function normalize_username($username) {
+    $username = trim((string)$username);
+    return function_exists('mb_strtolower') ? mb_strtolower($username, 'UTF-8') : strtolower($username);
+}
+
+function validate_username($username) {
+    $norm = normalize_username($username);
+    if ($norm === '') {
+        return ['valid' => false, 'value' => '', 'error' => 'Tên đăng nhập không được để trống.'];
+    }
+    if (!preg_match('/^[a-z0-9_.]{4,30}$/', $norm)) {
+        return ['valid' => false, 'value' => $norm, 'error' => 'Tên đăng nhập dài 4-30 ký tự, chỉ gồm chữ thường a-z, số 0-9, dấu chấm (.) hoặc gạch dưới (_).'];
+    }
+    return ['valid' => true, 'value' => $norm, 'error' => ''];
+}
+
+function normalize_fullname($fullname) {
+    $norm = normalize_whitespace($fullname);
+    if ($norm === '') {
+        return '';
+    }
+    if (function_exists('mb_convert_case')) {
+        return mb_convert_case($norm, MB_CASE_TITLE, 'UTF-8');
+    }
+    return ucwords(strtolower($norm));
+}
+
+function validate_fullname($fullname) {
+    $norm = normalize_fullname($fullname);
+    $len = function_exists('mb_strlen') ? mb_strlen($norm, 'UTF-8') : strlen($norm);
+    if ($len < 2 || $len > 80) {
+        return ['valid' => false, 'value' => $norm, 'error' => 'Họ và tên phải có độ dài từ 2 đến 80 ký tự.'];
+    }
+    if (preg_match('/^[0-9]+$/', str_replace(' ', '', $norm))) {
+        return ['valid' => false, 'value' => $norm, 'error' => 'Họ và tên không thể chỉ chứa chữ số.'];
+    }
+    return ['valid' => true, 'value' => $norm, 'error' => ''];
+}
+
+function normalize_gmail($email) {
+    $email = trim((string)$email);
+    return function_exists('mb_strtolower') ? mb_strtolower($email, 'UTF-8') : strtolower($email);
+}
+
+function validate_gmail($email, $required = true) {
+    $norm = normalize_gmail($email);
+    if ($norm === '') {
+        if ($required) {
+            return ['valid' => false, 'value' => '', 'error' => 'Vui lòng nhập địa chỉ Gmail.'];
+        }
+        return ['valid' => true, 'value' => '', 'error' => ''];
+    }
+    if (!filter_var($norm, FILTER_VALIDATE_EMAIL) || !preg_match('/^[a-z0-9](?:[a-z0-9._%+-]{0,62}[a-z0-9])?@gmail\.com$/', $norm) || strpos($norm, '..') !== false) {
+        return ['valid' => false, 'value' => $norm, 'error' => 'Email không hợp lệ. Vui lòng dùng địa chỉ Gmail hợp lệ (đuôi @gmail.com).'];
+    }
+    return ['valid' => true, 'value' => $norm, 'error' => ''];
+}
+
+function normalize_vn_phone($phone) {
+    $clean = preg_replace('/[\s.\-()]+/', '', trim((string)$phone));
+    if (strpos($clean, '+84') === 0) {
+        $clean = '0' . substr($clean, 3);
+    } elseif (strpos($clean, '84') === 0 && strlen($clean) === 11) {
+        $clean = '0' . substr($clean, 2);
+    }
+    return $clean;
+}
+
+function validate_vn_phone($phone, $allow_hotline = false) {
+    $norm = normalize_vn_phone($phone);
+    if ($norm === '') {
+        return ['valid' => false, 'value' => '', 'error' => 'Số điện thoại không được để trống.'];
+    }
+    $pattern = $allow_hotline ? '/^(0(3|5|7|8|9)[0-9]{8}|0[1-9][0-9]{8,9})$/' : '/^0(3|5|7|8|9)[0-9]{8}$/';
+    if (!preg_match($pattern, $norm)) {
+        $msg = $allow_hotline
+            ? 'Số điện thoại cửa hàng phải gồm 10-11 chữ số hợp lệ bắt đầu bằng số 0.'
+            : 'Số điện thoại phải chuẩn 10 số Việt Nam (bắt đầu bằng 03, 05, 07, 08 hoặc 09).';
+        return ['valid' => false, 'value' => $norm, 'error' => $msg];
+    }
+    return ['valid' => true, 'value' => $norm, 'error' => ''];
+}
+
+function validate_strong_password($password) {
+    $password = (string)$password;
+    if (strlen($password) < 8 || strlen($password) > 64) {
+        return ['valid' => false, 'error' => 'Mật khẩu phải có từ 8 đến 64 ký tự.'];
+    }
+    if (preg_match('/\s/', $password)) {
+        return ['valid' => false, 'error' => 'Mật khẩu không được chứa khoảng trắng.'];
+    }
+    if (!preg_match('/[A-Z]/', $password) || !preg_match('/[a-z]/', $password) || !preg_match('/[0-9]/', $password) || !preg_match('/[^A-Za-z0-9]/', $password)) {
+        return ['valid' => false, 'error' => 'Mật khẩu phải chứa ít nhất 1 chữ hoa, 1 chữ thường, 1 chữ số và 1 ký tự đặc biệt (VD: @, #, !, $).'];
+    }
+    return ['valid' => true, 'error' => ''];
+}
+
+function validate_food_quantity($qty, $min = 1, $max = 99) {
+    if (!is_numeric($qty) || (string)(int)$qty !== trim((string)$qty)) {
+        return ['valid' => false, 'value' => (int)$min, 'error' => 'Số lượng món ăn phải là số nguyên hợp lệ.'];
+    }
+    $val = (int)$qty;
+    if ($val < $min || $val > $max) {
+        return ['valid' => false, 'value' => $val, 'error' => "Số lượng món ăn phải nằm trong khoảng từ $min đến $max."];
+    }
+    return ['valid' => true, 'value' => $val, 'error' => ''];
+}
+
+function validate_catering_quantity($qty, $min = 10, $max = 5000) {
+    if (!is_numeric($qty) || (string)(int)$qty !== trim((string)$qty)) {
+        return ['valid' => false, 'value' => $min, 'error' => 'Số suất đặt tiệc phải là số nguyên hợp lệ.'];
+    }
+    $val = (int)$qty;
+    if ($val < $min || $val > $max) {
+        return ['valid' => false, 'value' => $val, 'error' => "Số suất đặt tiệc phải từ $min đến $max suất."];
+    }
+    return ['valid' => true, 'value' => $val, 'error' => ''];
+}
+
+function validate_food_price($price, $min = 1000, $max = 10000000) {
+    if (!is_numeric($price)) {
+        return ['valid' => false, 'value' => 0, 'error' => 'Giá món ăn phải là số hợp lệ.'];
+    }
+    $val = (int)$price;
+    if ($val < $min || $val > $max) {
+        return ['valid' => false, 'value' => $val, 'error' => 'Giá món ăn phải từ ' . number_format($min, 0, ',', '.') . 'đ đến ' . number_format($max, 0, ',', '.') . 'đ.'];
+    }
+    return ['valid' => true, 'value' => $val, 'error' => ''];
+}
+
+function normalize_and_validate_food_options($raw) {
+    $raw = normalize_whitespace($raw);
+    if ($raw === '') {
+        return ['valid' => true, 'value' => '', 'error' => ''];
+    }
+    $parts = explode('|', $raw);
+    $clean_parts = [];
+    foreach ($parts as $part) {
+        $part = trim($part);
+        if ($part === '') {
+            continue;
+        }
+        $kv = explode(':', $part);
+        if (count($kv) !== 2) {
+            return ['valid' => false, 'value' => $raw, 'error' => 'Tùy chọn món ăn phải đúng định dạng "Tên tùy chọn:Giá|..." (VD: Cỡ vừa:45000|Cỡ lớn:65000).'];
+        }
+        $opt_name = normalize_whitespace($kv[0]);
+        $opt_price = trim($kv[1]);
+        if ($opt_name === '') {
+            return ['valid' => false, 'value' => $raw, 'error' => 'Tên tùy chọn món ăn không được để trống.'];
+        }
+        $price_check = validate_food_price($opt_price);
+        if (!$price_check['valid']) {
+            return ['valid' => false, 'value' => $raw, 'error' => "Giá của tùy chọn \"$opt_name\" không hợp lệ: " . $price_check['error']];
+        }
+        $clean_parts[] = $opt_name . ':' . $price_check['value'];
+    }
+    return ['valid' => true, 'value' => implode('|', $clean_parts), 'error' => ''];
+}
+
+function validate_serve_date($date) {
+    $date = trim((string)$date);
+    if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $date, $m)) {
+        return ['valid' => false, 'value' => $date, 'error' => 'Ngày phục vụ không đúng định dạng YYYY-MM-DD.'];
+    }
+    if (!checkdate((int)$m[2], (int)$m[3], (int)$m[1])) {
+        return ['valid' => false, 'value' => $date, 'error' => 'Ngày phục vụ không tồn tại trên lịch.'];
+    }
+    $today = date('Y-m-d');
+    if ($date < $today) {
+        return ['valid' => false, 'value' => $date, 'error' => 'Ngày phục vụ không được nhỏ hơn ngày hôm nay.'];
+    }
+    return ['valid' => true, 'value' => $date, 'error' => ''];
+}
+
+function get_allowed_ranks() {
+    return ['Không hạng', 'Bạc', 'Vàng', 'Kim Cương'];
+}
+
+function get_membership_price($rank) {
+    $prices = [
+        'Không hạng' => 0,
+        'Bạc' => 49000,
+        'Vàng' => 99000,
+        'Kim Cương' => 199000
+    ];
+    return $prices[$rank] ?? 0;
+}
+
+function get_allowed_order_statuses() {
+    return ['Chờ xác nhận QR', 'Đã đặt', 'Đang chuẩn bị', 'Đang giao', 'Hoàn thành', 'Đã hủy'];
+}
+
+function handle_food_image_upload($file, $base_dir = null) {
+    if (!isset($file) || !is_array($file) || !isset($file['error']) || $file['error'] === UPLOAD_ERR_NO_FILE) {
+        return ['uploaded' => false, 'valid' => true, 'path' => '', 'error' => ''];
+    }
+    if ($file['error'] !== UPLOAD_ERR_OK) {
+        return ['uploaded' => true, 'valid' => false, 'path' => '', 'error' => 'Tải ảnh lên thất bại (mã lỗi ' . (int)$file['error'] . ').'];
+    }
+    if ((int)$file['size'] <= 0 || (int)$file['size'] > 5 * 1024 * 1024) {
+        return ['uploaded' => true, 'valid' => false, 'path' => '', 'error' => 'Dung lượng ảnh phải lớn hơn 0 và không vượt quá 5MB.'];
+    }
+
+    $mime = '';
+    if (function_exists('finfo_open')) {
+        $finfo = finfo_open(FILEINFO_MIME_TYPE);
+        if ($finfo) {
+            $mime = finfo_file($finfo, $file['tmp_name']);
+            finfo_close($finfo);
+        }
+    }
+    if ($mime === '' && function_exists('mime_content_type')) {
+        $mime = mime_content_type($file['tmp_name']);
+    }
+
+    $allowed_mimes = [
+        'image/jpeg' => 'jpg',
+        'image/png' => 'png',
+        'image/webp' => 'webp',
+        'image/gif' => 'gif'
+    ];
+    if (!isset($allowed_mimes[$mime])) {
+        return ['uploaded' => true, 'valid' => false, 'path' => '', 'error' => 'Chỉ chấp nhận tệp ảnh định dạng JPG, PNG, WEBP hoặc GIF.'];
+    }
+
+    $root = $base_dir ?: dirname(__DIR__);
+    $upload_rel_dir = 'anh html/images/uploads';
+    $upload_abs_dir = $root . DIRECTORY_SEPARATOR . 'anh html' . DIRECTORY_SEPARATOR . 'images' . DIRECTORY_SEPARATOR . 'uploads';
+    if (!is_dir($upload_abs_dir) && !mkdir($upload_abs_dir, 0777, true)) {
+        return ['uploaded' => true, 'valid' => false, 'path' => '', 'error' => 'Không thể tạo thư mục lưu ảnh tải lên.'];
+    }
+
+    $ext = $allowed_mimes[$mime];
+    $rand = bin2hex(random_bytes(4));
+    $filename = 'food_' . date('Ymd_His') . '_' . $rand . '.' . $ext;
+    $dest_abs = $upload_abs_dir . DIRECTORY_SEPARATOR . $filename;
+
+    if (!move_uploaded_file($file['tmp_name'], $dest_abs)) {
+        return ['uploaded' => true, 'valid' => false, 'path' => '', 'error' => 'Không thể lưu tệp ảnh vào máy chủ.'];
+    }
+
+    return [
+        'uploaded' => true,
+        'valid' => true,
+        'path' => $upload_rel_dir . '/' . $filename,
+        'error' => ''
+    ];
+}

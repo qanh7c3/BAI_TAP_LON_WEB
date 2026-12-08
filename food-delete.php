@@ -2,14 +2,15 @@
 require_once 'includes/auth.php';
 require_once 'includes/foods.php';
 
-redirect_if_not_logged_in();
+redirect_if_not_admin();
 
-$id = isset($_POST['id']) ? (int)$_POST['id'] : '';
-if ($id) {
-    delete_food($id);
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $id = isset($_POST['id']) ? (int)$_POST['id'] : 0;
+    if ($id > 0) {
+        delete_food($id);
+    }
+    disconnect_db();
 }
-disconnect_db();
 
-header("location: food-list.php");
+header('Location: food-list.php?deleted=1');
 exit;
-?>

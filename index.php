@@ -58,6 +58,9 @@ ob_start();
             <input type="text" id="order-code" name="order_code" placeholder="Nhập mã đơn hàng" value="<?= htmlspecialchars($order_code) ?>">
             <button type="submit">Tra cứu đơn hàng</button>
         </form>
+        <p style="margin-top:10px;">
+            <a href="donhang.php" class="btn-catering" style="display:inline-block;">Xem danh sách Đơn hàng đã đặt & đang giao</a>
+        </p>
 
         <?php if ($order_error): ?>
             <p style="color:red; margin-top:10px;"><?= htmlspecialchars($order_error) ?></p>
@@ -69,7 +72,7 @@ ob_start();
                 <p><strong>Người nhận:</strong> <?= htmlspecialchars($found_order['customer_name']) ?> - <?= htmlspecialchars($found_order['customer_phone']) ?></p>
                 <p><strong>Địa chỉ:</strong> <?= htmlspecialchars($found_order['customer_address']) ?></p>
                 <p><strong>Thanh toán:</strong> <?= htmlspecialchars($found_order['payment_method']) ?></p>
-                <p><strong>Trạng thái:</strong> <span style="color:green; font-weight:bold;"><?= htmlspecialchars($found_order['order_status']) ?></span></p>
+                <p><strong>Trạng thái:</strong> <span class="badge <?= get_order_badge_class($found_order['order_status']) ?>"><?= htmlspecialchars($found_order['order_status']) ?></span></p>
                 <p><strong>Tổng tiền:</strong> <?= number_format($found_order['total_amount'], 0, ',', '.') ?>đ</p>
                 <?php if (!empty($order_items)): ?>
                     <ul>

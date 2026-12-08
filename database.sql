@@ -7,8 +7,10 @@ CREATE TABLE IF NOT EXISTS users (
     password VARCHAR(255) NOT NULL,
     fullname VARCHAR(100) NOT NULL,
     phone VARCHAR(20) DEFAULT '',
-    member_rank VARCHAR(30) DEFAULT 'Bạc',
-    role VARCHAR(20) DEFAULT 'user'
+    email VARCHAR(120) DEFAULT '',
+    member_rank VARCHAR(30) DEFAULT 'Không hạng',
+    role VARCHAR(20) DEFAULT 'user',
+    status VARCHAR(20) DEFAULT 'active'
 );
 
 CREATE TABLE IF NOT EXISTS tb_foods (
@@ -35,7 +37,7 @@ CREATE TABLE IF NOT EXISTS tb_orders (
     voucher_code VARCHAR(30) DEFAULT '',
     discount_amount INT DEFAULT 0,
     total_amount INT DEFAULT 0,
-    order_status VARCHAR(50) DEFAULT 'Đang chuẩn bị',
+    order_status VARCHAR(50) DEFAULT 'Đã đặt',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -61,9 +63,67 @@ CREATE TABLE IF NOT EXISTS tb_catering (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
-INSERT INTO users (username, password, fullname, phone, member_rank, role) VALUES
-('admin', '$2y$10$8/PB2g/QE9JIomRnWshg2u97d0yWiuwVrY3zuKYMwskKkpPcPvCK2', 'Quản trị Doof Food', '0123456789', 'Kim Cương', 'admin'),
-('khach', '$2y$10$8/PB2g/QE9JIomRnWshg2u97d0yWiuwVrY3zuKYMwskKkpPcPvCK2', 'Nguyễn Văn A', '0987654321', 'Bạc', 'user');
+CREATE TABLE IF NOT EXISTS tb_stores (
+    store_id INT AUTO_INCREMENT PRIMARY KEY,
+    store_name VARCHAR(150) NOT NULL,
+    address VARCHAR(255) NOT NULL,
+    open_hours VARCHAR(100) NOT NULL DEFAULT '08:00 - 22:00',
+    phone VARCHAR(20) NOT NULL DEFAULT '',
+    email VARCHAR(120) DEFAULT '',
+    status VARCHAR(20) NOT NULL DEFAULT 'active',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS tb_qr_requests (
+    request_id INT AUTO_INCREMENT PRIMARY KEY,
+    token VARCHAR(64) NOT NULL UNIQUE,
+    request_type VARCHAR(30) NOT NULL,
+    user_id INT NULL,
+    order_id INT NULL,
+    reference_code VARCHAR(50) DEFAULT '',
+    customer_name VARCHAR(100) NOT NULL,
+    customer_phone VARCHAR(20) DEFAULT '',
+    customer_email VARCHAR(120) DEFAULT '',
+    target_rank VARCHAR(30) DEFAULT '',
+    amount INT NOT NULL DEFAULT 0,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    admin_note VARCHAR(255) DEFAULT '',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    processed_at TIMESTAMP NULL
+);
+
+CREATE TABLE IF NOT EXISTS tb_password_requests (
+    request_id INT AUTO_INCREMENT PRIMARY KEY,
+    token VARCHAR(64) NOT NULL UNIQUE,
+    user_id INT NOT NULL,
+    username VARCHAR(50) NOT NULL,
+    user_email VARCHAR(120) DEFAULT '',
+    new_password_hash VARCHAR(255) NOT NULL,
+    request_source VARCHAR(20) NOT NULL DEFAULT 'change',
+    reason VARCHAR(255) DEFAULT '',
+    status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    admin_note VARCHAR(255) DEFAULT '',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    processed_at TIMESTAMP NULL
+);
+
+CREATE TABLE IF NOT EXISTS tb_email_logs (
+    log_id INT AUTO_INCREMENT PRIMARY KEY,
+    to_email VARCHAR(150) NOT NULL,
+    subject VARCHAR(255) NOT NULL,
+    body TEXT NOT NULL,
+    send_status VARCHAR(30) NOT NULL DEFAULT 'logged',
+    error_message VARCHAR(255) DEFAULT '',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+INSERT INTO users (username, password, fullname, phone, email, member_rank, role, status) VALUES
+('admin', '$2y$10$8/PB2g/QE9JIomRnWshg2u97d0yWiuwVrY3zuKYMwskKkpPcPvCK2', 'Quản trị Doof Food', '0123456789', 'qanh7c3@gmail.com', 'Kim Cương', 'admin', 'active'),
+('khach', '$2y$10$8/PB2g/QE9JIomRnWshg2u97d0yWiuwVrY3zuKYMwskKkpPcPvCK2', 'Nguyễn Văn A', '0987654321', 'khach@gmail.com', 'Bạc', 'user', 'active');
+
+INSERT INTO tb_stores (store_name, address, open_hours, phone, email, status) VALUES
+('Cửa hàng 1 - Doof Food Lạch Tray', '48 Lạch Tray, Ngô Quyền, Hải Phòng', '08:00 - 22:00', '0123456789', 'dooffood@gmail.com', 'active'),
+('Cửa hàng 2 - Doof Food Minh Khai', '27 Minh Khai, Hồng Bàng, Hải Phòng', '08:00 - 22:00', '0123456789', 'dooffood@gmail.com', 'active');
 
 INSERT INTO tb_foods (food_name, food_category, food_tag, food_desc, food_address, food_price, food_image, food_options) VALUES
 ('Hamburger bò phô mai', 'do-an-vat', 'Best seller của quán', 'Thịt bò, phô mai cheddar, rau xà lách, cà chua và sốt đặc biệt.', '27 Minh Khai, Quận Hồng Bàng, Hải Phòng', 65000, 'anh html/images/59-620x620-3.jpg', 'Tiêu chuẩn:65000|Cỡ lớn:85000|Cỡ nhỏ:45000'),

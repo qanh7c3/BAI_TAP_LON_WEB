@@ -1,106 +1,165 @@
 <?php
 require_once __DIR__ . '/db.php';
 
-function get_all_foods()
-{
+function get_all_foods() {
     global $conn;
     connect_db();
-
-    $sql = "select * from tb_foods";
+    $sql = 'SELECT * FROM tb_foods ORDER BY food_id DESC';
     $query = mysqli_query($conn, $sql);
-    $result = array();
-
+    $result = [];
     if ($query) {
         while ($row = mysqli_fetch_assoc($query)) {
             $result[] = $row;
         }
     }
-
     return $result;
 }
 
-function get_food($food_id)
-{
+function get_filtered_foods($category = 'all', $search = '') {
     global $conn;
     connect_db();
+    $conditions = [];
+    $types = '';
+    $params = [];
 
-    $food_id = (int)$food_id;
-    $sql = "select * from tb_foods where food_id = {$food_id}";
-    $query = mysqli_query($conn, $sql);
-    $result = array();
-
-    if ($query && mysqli_num_rows($query) > 0) {
-        $row = mysqli_fetch_assoc($query);
-        $result = $row;
+    if ($category !== '' && $category !== 'all') {
+        $conditions[] = 'food_category = ?';
+        $types .= 's';
+        $params[] = $category;
+    }
+    if ($search !== '') {
+        $like = '%' . $search . '%';
+        $conditions[] = '(food_name LIKE ? OR food_tag LIKE ? OR food_desc LIKE ?)';
+        $types .= 'sss';
+        $params[] = $like;
+        $params[] = $like;
+        $params[] = $like;
     }
 
-    return $result;
+    $sql = 'SELECT * FROM tb_foods';
+    if (!empty($conditions)) {
+        $sql .= ' WHERE ' . implode(' AND ', $conditions);
+    }
+    $sql .= ' ORDER BY food_id DESC';
+
+    if ($types === '') {
+        return get_all_foods();
+    }
+    $stmt = mysqli_prepare($conn, $sql);
+    if (!$stmt) {
+        return [];
+    }
+    mysqli_stmt_bind_param($stmt, $types, ...$params);
+    mysqli_stmt_execute($stmt);
+    $res = mysqli_stmt_get_result($stmt);
+    $rows = [];
+    while ($res && ($row = mysqli_fetch_assoc($res))) {
+        $rows[] = $row;
+    }
+    mysqli_stmt_close($stmt);
+    return $rows;
 }
 
-function add_food($food_name, $food_category, $food_tag, $food_desc, $food_address, $food_price, $food_image, $food_options)
-{
+function get_food($food_id) {
     global $conn;
     connect_db();
-
-    $food_name = addslashes($food_name);
-    $food_category = addslashes($food_category);
-    $food_tag = addslashes($food_tag);
-    $food_desc = addslashes($food_desc);
-    $food_address = addslashes($food_address);
-    $food_price = (int)$food_price;
-    $food_image = addslashes($food_image);
-    $food_options = addslashes($food_options);
-
-    $sql = "
-        INSERT INTO tb_foods(food_name, food_category, food_tag, food_desc, food_address, food_price, food_image, food_options) VALUES
-        ('$food_name', '$food_category', '$food_tag', '$food_desc', '$food_address', $food_price, '$food_image', '$food_options')
-    ";
-    $query = mysqli_query($conn, $sql);
-    return $query;
+    $id = (int)$food_id;
+    $stmt = mysqli_prepare($conn, 'SELECT * FROM tb_foods WHERE food_id = ? LIMIT 1');
+    if (!$stmt) {
+        return null;
+    }
+    mysqli_stmt_bind_param($stmt, 'i', $id);
+    mysqli_stmt_execute($stmt);
+    $res = mysqli_stmt_get_result($stmt);
+    $row = $res ? mysqli_fetch_assoc($res) : null;
+    mysqli_stmt_close($stmt);
+    return $row;
 }
 
-function edit_food($food_id, $food_name, $food_category, $food_tag, $food_desc, $food_address, $food_price, $food_image, $food_options)
-{
+function parse_food_options($options_str) {
+    $options = [];
+    $options_str = trim((string)$options_str);
+    if ($options_str === '') {
+        return $options;
+    }
+    foreach (explode('|', $options_str) as $part) {
+        $part = trim($part);
+        if ($part === '') {
+            continue;
+        }
+        $kv = explode(':', $part, 2);
+        if (count($kv) === 2) {
+            $name = trim($kv[0]);
+            $price = (int)$kv[1];
+            if ($name !== '' && $price > 0) {
+                $options[] = ['name' => $name, 'price' => $price];
+            }
+        }
+    }
+    return $options;
+}
+
+function resolve_food_option_price($food, $submitted_option) {
+    $options = parse_food_options($food['food_options'] ?? '');
+    $base_price = (int)($food['food_price'] ?? 0);
+    $submitted_option = trim((string)$submitted_option);
+
+    if (empty($options)) {
+        return ['option_name' => 'Tiêu chuẩn', 'price' => $base_price];
+    }
+
+    $opt_name_candidate = $submitted_option;
+    if (strpos($submitted_option, ':') !== false) {
+        $parts = explode(':', $submitted_option, 2);
+        $opt_name_candidate = trim($parts[0]);
+    }
+    foreach ($options as $opt) {
+        if ($opt['name'] === $opt_name_candidate) {
+            return ['option_name' => $opt['name'], 'price' => $opt['price']];
+        }
+    }
+    return ['option_name' => $options[0]['name'], 'price' => $options[0]['price']];
+}
+
+function add_food($food_name, $food_category, $food_tag, $food_desc, $food_address, $food_price, $food_image, $food_options) {
     global $conn;
     connect_db();
-
-    $food_id = (int)$food_id;
-    $food_name = addslashes($food_name);
-    $food_category = addslashes($food_category);
-    $food_tag = addslashes($food_tag);
-    $food_desc = addslashes($food_desc);
-    $food_address = addslashes($food_address);
-    $food_price = (int)$food_price;
-    $food_image = addslashes($food_image);
-    $food_options = addslashes($food_options);
-
-    $sql = "
-        UPDATE tb_foods SET
-        food_name = '$food_name',
-        food_category = '$food_category',
-        food_tag = '$food_tag',
-        food_desc = '$food_desc',
-        food_address = '$food_address',
-        food_price = $food_price,
-        food_image = '$food_image',
-        food_options = '$food_options'
-        WHERE food_id = $food_id
-    ";
-    $query = mysqli_query($conn, $sql);
-    return $query;
+    $price = (int)$food_price;
+    $stmt = mysqli_prepare($conn, 'INSERT INTO tb_foods (food_name, food_category, food_tag, food_desc, food_address, food_price, food_image, food_options) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+    if (!$stmt) {
+        return false;
+    }
+    mysqli_stmt_bind_param($stmt, 'sssssiss', $food_name, $food_category, $food_tag, $food_desc, $food_address, $price, $food_image, $food_options);
+    $ok = mysqli_stmt_execute($stmt);
+    mysqli_stmt_close($stmt);
+    return $ok;
 }
 
-function delete_food($food_id)
-{
+function edit_food($food_id, $food_name, $food_category, $food_tag, $food_desc, $food_address, $food_price, $food_image, $food_options) {
     global $conn;
     connect_db();
-
-    $food_id = (int)$food_id;
-    $sql = "
-        DELETE FROM tb_foods
-        WHERE food_id = $food_id
-    ";
-    $query = mysqli_query($conn, $sql);
-    return $query;
+    $id = (int)$food_id;
+    $price = (int)$food_price;
+    $stmt = mysqli_prepare($conn, 'UPDATE tb_foods SET food_name = ?, food_category = ?, food_tag = ?, food_desc = ?, food_address = ?, food_price = ?, food_image = ?, food_options = ? WHERE food_id = ?');
+    if (!$stmt) {
+        return false;
+    }
+    mysqli_stmt_bind_param($stmt, 'sssssissi', $food_name, $food_category, $food_tag, $food_desc, $food_address, $price, $food_image, $food_options, $id);
+    $ok = mysqli_stmt_execute($stmt);
+    mysqli_stmt_close($stmt);
+    return $ok;
 }
-?>
+
+function delete_food($food_id) {
+    global $conn;
+    connect_db();
+    $id = (int)$food_id;
+    $stmt = mysqli_prepare($conn, 'DELETE FROM tb_foods WHERE food_id = ?');
+    if (!$stmt) {
+        return false;
+    }
+    mysqli_stmt_bind_param($stmt, 'i', $id);
+    $ok = mysqli_stmt_execute($stmt);
+    mysqli_stmt_close($stmt);
+    return $ok;
+}

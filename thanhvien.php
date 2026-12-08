@@ -1,201 +1,187 @@
 <?php
 require_once 'includes/auth.php';
-$page_title = 'Ưu đãi thành viên - Doof Food';
+require_once 'includes/orders.php';
+require_once 'includes/validators.php';
 
-$rank_levels = array(
-    'Bạc' => 1,
-    'Vàng' => 2,
-    'Kim Cương' => 3
-);
+$page_title = 'Thành viên - Doof Food';
+if (is_logged_in()) {
+    refresh_session_user();
+}
 
-$rank_prices = array(
-    'Bạc' => '49.000đ / tháng',
-    'Vàng' => '99.000đ / tháng',
-    'Kim Cương' => '199.000đ / tháng'
-);
+$msg_ok = '';
+$msg_err = '';
+$current_user_id = isset($_SESSION['user']['user_id']) ? (int)$_SESSION['user']['user_id'] : 0;
+$current_rank = isset($_SESSION['user']['member_rank']) ? $_SESSION['user']['member_rank'] : 'Không hạng';
 
-$is_logged_in = isset($_SESSION['user']);
-$current_rank = $is_logged_in ? $_SESSION['user']['member_rank'] : '';
-$current_level = isset($rank_levels[$current_rank]) ? $rank_levels[$current_rank] : 0;
-
-$message = '';
-$error = '';
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['confirm_upgrade'])) {
-    if (!$is_logged_in) {
-        header('Location: login.php');
-        exit;
-    }
-
-    $target_rank = $_POST['target_rank'] ?? '';
-    $pay_method = $_POST['pay_method'] ?? 'Tiền mặt';
-
-    if (!isset($rank_levels[$target_rank])) {
-        $error = 'Gói thành viên không hợp lệ.';
-    } elseif ($rank_levels[$target_rank] <= $current_level) {
-        $error = 'Không thể nâng cấp gói bé hơn hoặc bằng hạng hiện tại.';
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if ($current_user_id <= 0) {
+        $msg_err = 'Vui lòng đăng nhập tài khoản để thực hiện nâng cấp hoặc hủy hạng thành viên!';
     } else {
-        if (upgrade_member_rank($_SESSION['user']['user_id'], $target_rank)) {
-            $current_rank = $target_rank;
-            $current_level = $rank_levels[$target_rank];
-            $message = 'Nâng cấp lên Thành viên ' . $target_rank . ' (' . $pay_method . ') thành công!';
+        $action = $_POST['action'] ?? 'upgrade';
+        if ($action === 'cancel_rank') {
+            if ($current_rank === 'Không hạng') {
+                $msg_err = 'Tài khoản của bạn hiện đang ở mức Không hạng.';
+            } elseif (cancel_member_rank($current_user_id)) {
+                $current_rank = 'Không hạng';
+                $msg_ok = 'Đã hủy hạng thành viên đang đăng ký. Tài khoản của bạn đã trở về mức Không hạng.';
+            } else {
+                $msg_err = 'Không thể hủy hạng thành viên vào lúc này.';
+            }
         } else {
-            $error = 'Có lỗi xảy ra, vui lòng thử lại.';
+            $selected_rank = $_POST['selected_rank'] ?? '';
+            $payment_method = $_POST['payment_method'] ?? 'Tiền mặt';
+            $allowed_paid = ['Bạc', 'Vàng', 'Kim Cương'];
+
+            if (!in_array($selected_rank, $allowed_paid, true)) {
+                $msg_err = 'Vui lòng chọn hạng thành viên hợp lệ!';
+            } elseif ($selected_rank === $current_rank) {
+                $msg_err = 'Bạn đang sử dụng hạng ' . $current_rank . ' rồi.';
+            } elseif ($payment_method === 'Chuyển khoản QR') {
+                $amount = get_membership_price($selected_rank);
+                $user_info = $_SESSION['user'];
+                $qr_res = create_qr_request(
+                    'upgrade_membership',
+                    $current_user_id,
+                    null,
+                    'UPG-' . $current_user_id . '-' . time(),
+                    $user_info['fullname'],
+                    $user_info['phone'] ?? '',
+                    $user_info['email'] ?? '',
+                    $selected_rank,
+                    $amount
+                );
+                if ($qr_res && $qr_res['ok']) {
+                    $msg_ok = 'Đã gửi yêu cầu xác nhận thanh toán QR lên hạng ' . $selected_rank . ' (' . number_format($amount, 0, ',', '.') . 'đ) tới Gmail Admin (qanh7c3@gmail.com). Hạng sẽ được cập nhật ngay khi Admin xác nhận!';
+                } else {
+                    $msg_err = 'Không thể tạo yêu cầu xác nhận QR. Vui lòng thử lại.';
+                }
+            } else {
+                if (upgrade_member_rank($current_user_id, $selected_rank)) {
+                    $current_rank = $selected_rank;
+                    $msg_ok = 'Thanh toán tiền mặt thành công! Tài khoản đã được nâng cấp lên hạng ' . $selected_rank . '.';
+                } else {
+                    $msg_err = 'Nâng cấp thất bại, vui lòng thử lại sau!';
+                }
+            }
         }
-        disconnect_db();
     }
 }
+
+$pending_qr = $current_user_id > 0 ? get_pending_qr_membership($current_user_id) : null;
+$rank_discounts = [
+    'Không hạng' => '0%',
+    'Bạc' => '5%',
+    'Vàng' => '10%',
+    'Kim Cương' => '15%'
+];
 
 ob_start();
 ?>
 <main>
-    <section class="member-banner">
-        <h1>HẠNG THÀNH VIÊN DOOF FOOD</h1>
-        <p>Đồng hành cùng Doof Food và tận hưởng những đặc quyền dành riêng cho từng hạng thành viên.</p>
-    </section>
-
-    <?php if ($message): ?>
-        <p style="color:green; font-weight:bold; text-align:center;"><?= htmlspecialchars($message) ?></p>
-    <?php endif; ?>
-    <?php if ($error): ?>
-        <p style="color:red; font-weight:bold; text-align:center;"><?= htmlspecialchars($error) ?></p>
-    <?php endif; ?>
-
-    <section class="member-section">
-        <h2>CÁC HẠNG THÀNH VIÊN</h2>
-        <div class="member-list">
-            <article class="member-card silver <?= $current_rank === 'Bạc' ? 'current-rank' : '' ?>">
-                <div class="member-icon">🥈</div>
-                <h3>THÀNH VIÊN BẠC</h3>
-                <?php if ($current_rank === 'Bạc'): ?>
-                    <p style="color:#ee4d2d; font-weight:bold;">★ Hạng hiện tại của bạn</p>
-                <?php endif; ?>
-                <p class="member-desc">Hạng thành viên cơ bản</p>
-                <p style="font-size:20px; font-weight:bold; color:#ee4d2d;"><?= $rank_prices['Bạc'] ?></p>
-                <div class="member-benefits">
-                    <p>✓ Giảm giá 5% cho đơn hàng</p>
-                    <p>✓ Tích lũy điểm thưởng</p>
-                    <p>✓ Nhận thông tin khuyến mãi</p>
-                </div>
-                <?php if (!$is_logged_in): ?>
-                    <button class="member-register" type="button" onclick="window.location.href='dangky.php?rank=Bạc'">Nâng cấp</button>
-                <?php elseif ($current_level == 1): ?>
-                    <button class="member-register" type="button" disabled style="background:#4caf50; cursor:default;">Đang sử dụng</button>
-                <?php elseif ($current_level > 1): ?>
-                    <button class="member-register" type="button" disabled style="background:#ccc; color:#666; cursor:not-allowed;">Không thể hạ gói</button>
-                <?php else: ?>
-                    <button class="member-register" type="button" onclick="moBangNangCap('Bạc', '<?= $rank_prices['Bạc'] ?>')">Nâng cấp</button>
-                <?php endif; ?>
-            </article>
-
-            <article class="member-card gold <?= $current_rank === 'Vàng' ? 'current-rank' : '' ?>">
-                <div class="member-icon">🥇</div>
-                <h3>THÀNH VIÊN VÀNG</h3>
-                <?php if ($current_rank === 'Vàng'): ?>
-                    <p style="color:#ee4d2d; font-weight:bold;">★ Hạng hiện tại của bạn</p>
-                <?php endif; ?>
-                <p class="member-desc">Hạng thành viên cao cấp</p>
-                <p style="font-size:20px; font-weight:bold; color:#ee4d2d;"><?= $rank_prices['Vàng'] ?></p>
-                <div class="member-benefits">
-                    <p>✓ Giảm giá 10% cho đơn hàng</p>
-                    <p>✓ Tích lũy điểm thưởng</p>
-                    <p>✓ Nhận voucher sinh nhật</p>
-                    <p>✓ Ưu tiên nhận khuyến mãi</p>
-                </div>
-                <?php if (!$is_logged_in): ?>
-                    <button class="member-register" type="button" onclick="window.location.href='dangky.php?rank=Vàng'">Nâng cấp</button>
-                <?php elseif ($current_level == 2): ?>
-                    <button class="member-register" type="button" disabled style="background:#4caf50; cursor:default;">Đang sử dụng</button>
-                <?php elseif ($current_level > 2): ?>
-                    <button class="member-register" type="button" disabled style="background:#ccc; color:#666; cursor:not-allowed;">Không thể hạ gói</button>
-                <?php else: ?>
-                    <button class="member-register" type="button" onclick="moBangNangCap('Vàng', '<?= $rank_prices['Vàng'] ?>')">Nâng cấp</button>
-                <?php endif; ?>
-            </article>
-
-            <article class="member-card diamond <?= $current_rank === 'Kim Cương' ? 'current-rank' : '' ?>">
-                <div class="member-icon">💎</div>
-                <h3>THÀNH VIÊN KIM CƯƠNG</h3>
-                <?php if ($current_rank === 'Kim Cương'): ?>
-                    <p style="color:#ee4d2d; font-weight:bold;">★ Hạng hiện tại của bạn</p>
-                <?php endif; ?>
-                <p class="member-desc">Hạng thành viên đặc biệt</p>
-                <p style="font-size:20px; font-weight:bold; color:#ee4d2d;"><?= $rank_prices['Kim Cương'] ?></p>
-                <div class="member-benefits">
-                    <p>✓ Giảm giá 15% cho đơn hàng</p>
-                    <p>✓ Tích lũy điểm thưởng</p>
-                    <p>✓ Nhận voucher đặc biệt</p>
-                    <p>✓ Ưu tiên hỗ trợ khách hàng</p>
-                    <p>✓ Nhận ưu đãi độc quyền</p>
-                </div>
-                <?php if (!$is_logged_in): ?>
-                    <button class="member-register" type="button" onclick="window.location.href='dangky.php?rank=Kim Cương'">Nâng cấp</button>
-                <?php elseif ($current_level == 3): ?>
-                    <button class="member-register" type="button" disabled style="background:#4caf50; cursor:default;">Đang sử dụng</button>
-                <?php else: ?>
-                    <button class="member-register" type="button" onclick="moBangNangCap('Kim Cương', '<?= $rank_prices['Kim Cương'] ?>')">Nâng cấp</button>
-                <?php endif; ?>
-            </article>
+    <div class="container">
+        <div class="page-banner">
+            <h1><i class="fa-solid fa-crown"></i> Thành viên Doof Food</h1>
+            <p>Tham gia chương trình thành viên để nhận ngay nhiều ưu đãi giảm giá hấp dẫn.</p>
         </div>
-    </section>
+
+        <?php if ($msg_ok): ?>
+            <div class="alert alert-success"><?= htmlspecialchars($msg_ok) ?></div>
+        <?php endif; ?>
+        <?php if ($msg_err): ?>
+            <div class="alert alert-error"><?= htmlspecialchars($msg_err) ?></div>
+        <?php endif; ?>
+
+        <?php if ($current_user_id > 0): ?>
+            <div class="payment-alert-box" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+                <div>
+                    <p>Hạng thành viên hiện tại của bạn: <strong><?= htmlspecialchars($current_rank) ?></strong> (Giảm <?= $rank_discounts[$current_rank] ?? '0%' ?> khi đặt món)</p>
+                    <?php if ($pending_qr): ?>
+                        <p style="color:#b45309;margin-top:4px;"><i class="fa-solid fa-clock"></i> Bạn đang có yêu cầu thanh toán QR nâng lên hạng <strong><?= htmlspecialchars($pending_qr['target_rank']) ?></strong> (<?= number_format((int)$pending_qr['amount'], 0, ',', '.') ?>đ) chờ Admin xác nhận.</p>
+                    <?php endif; ?>
+                </div>
+                <?php if ($current_rank !== 'Không hạng'): ?>
+                    <form method="post" action="thanhvien.php" onsubmit="return confirm('Bạn có chắc chắn muốn hủy hạng <?= htmlspecialchars($current_rank) ?> và quay về Không hạng?');">
+                        <input type="hidden" name="action" value="cancel_rank">
+                        <button type="submit" class="btn-danger" style="background:#dc2626;color:#fff;padding:10px 16px;border:none;border-radius:6px;cursor:pointer;font-weight:600;">
+                            <i class="fa-solid fa-ban"></i> Hủy hạng đang đăng ký
+                        </button>
+                    </form>
+                <?php endif; ?>
+            </div>
+        <?php endif; ?>
+
+        <div class="member-grid">
+            <div class="member-card bac">
+                <h3><i class="fa-solid fa-medal"></i> Thành viên Bạc</h3>
+                <p class="member-price">49.000đ / tháng</p>
+                <div class="benefit-list">
+                    <p><i class="fa-solid fa-check"></i> Giảm 5% cho mỗi đơn hàng</p>
+                    <p><i class="fa-solid fa-check"></i> Tích điểm đổi quà nhanh chóng</p>
+                    <p><i class="fa-solid fa-check"></i> Ưu đãi sinh nhật giảm 10%</p>
+                </div>
+                <button class="member-btn" onclick="chonHang('Bạc', 49000)">Đăng ký hạng Bạc</button>
+            </div>
+
+            <div class="member-card vang">
+                <h3><i class="fa-solid fa-crown"></i> Thành viên Vàng</h3>
+                <p class="member-price">99.000đ / tháng</p>
+                <div class="benefit-list">
+                    <p><i class="fa-solid fa-check"></i> Giảm 10% cho tất cả đơn hàng</p>
+                    <p><i class="fa-solid fa-check"></i> Tặng 1 đồ uống mỗi tháng</p>
+                    <p><i class="fa-solid fa-check"></i> Giao hàng ưu tiên nhanh chóng</p>
+                </div>
+                <button class="member-btn" onclick="chonHang('Vàng', 99000)">Đăng ký hạng Vàng</button>
+            </div>
+
+            <div class="member-card kimcuong">
+                <h3><i class="fa-solid fa-gem"></i> Thành viên Kim Cương</h3>
+                <p class="member-price">199.000đ / tháng</p>
+                <div class="benefit-list">
+                    <p><i class="fa-solid fa-check"></i> Giảm 15% cho mọi đơn hàng</p>
+                    <p><i class="fa-solid fa-check"></i> Miễn phí giao hàng toàn khu vực</p>
+                    <p><i class="fa-solid fa-check"></i> Ưu đãi VIP tiệc và đặt bàn</p>
+                </div>
+                <button class="member-btn" onclick="chonHang('Kim Cương', 199000)">Đăng ký hạng Kim Cương</button>
+            </div>
+        </div>
+    </div>
 </main>
 
-<div class="popup-overlay" id="popup-nangcap">
-    <div class="popup-container">
-        <div class="popup-header">
-            <div>
-                <h2>Nâng cấp gói thành viên</h2>
-                <p>Chọn hình thức đóng tiền để nâng cấp</p>
-            </div>
-            <button type="button" class="popup-close" onclick="document.getElementById('popup-nangcap').classList.remove('active')">×</button>
-        </div>
-        <form method="post" action="thanhvien.php" class="popup-content">
-            <input type="hidden" id="target_rank" name="target_rank" value="">
-            <div class="order-summary">
-                <p style="margin:0;"><strong>Gói nâng cấp:</strong> Thành viên <span id="ten-goi"></span></p>
-                <p style="margin:6px 0 0;"><strong>Giá gói:</strong> <span id="gia-goi" style="color:#ee4d2d; font-weight:bold;"></span></p>
+<div id="popup-nangcap" class="popup-overlay">
+    <div class="popup-box">
+        <span class="popup-close" onclick="dongPopup()"><i class="fa-solid fa-xmark"></i></span>
+        <h3>Thanh toán đăng ký hạng</h3>
+        <form method="post" action="thanhvien.php">
+            <input type="hidden" name="action" value="upgrade">
+            <input type="hidden" name="selected_rank" id="selected_rank_input">
+            <p>Gói bạn chọn: <strong id="chon-goi-text"></strong> (<strong id="chon-gia-text"></strong>)</p>
+
+            <label>Phương thức thanh toán:</label><br>
+            <input type="radio" name="payment_method" value="Tiền mặt" checked onclick="hienThiQR(false)"> Thanh toán tiền mặt tại quầy<br>
+            <input type="radio" name="payment_method" value="Chuyển khoản QR" onclick="hienThiQR(true)"> Chuyển khoản QR (gửi xác nhận tới Gmail Admin)
+
+            <div id="qr-area" style="display:none; text-align:center; margin-top:14px;">
+                <p>Quét mã QR bên dưới và bấm xác nhận để gửi yêu cầu duyệt tới <code>qanh7c3@gmail.com</code>:</p>
+                <img src="anh html/images/qr-thanhtoan.jpg" alt="QR Code Thanh Toán" style="max-width:220px; border-radius:8px;">
             </div>
 
-            <div class="form-group">
-                <label>Hình thức đóng tiền</label>
-                <div class="payment-method">
-                    <label class="payment-option">
-                        <input type="radio" id="pay-cash" name="pay_method" value="Tiền mặt" checked onchange="document.getElementById('qr-member-box').style.display='none'">
-                        <div>
-                            <strong>Đóng bằng tiền mặt</strong>
-                            <p>Thanh toán trực tiếp tại cửa hàng hoặc nhân viên giao hàng</p>
-                        </div>
-                    </label>
-                    <label class="payment-option">
-                        <input type="radio" id="pay-qr" name="pay_method" value="Chuyển khoản QR" onchange="document.getElementById('qr-member-box').style.display='block'">
-                        <div>
-                            <strong>Chuyển khoản QR</strong>
-                            <p>Quét mã VietQR để thanh toán ngay</p>
-                        </div>
-                    </label>
-                </div>
-                <div id="qr-member-box" style="display:none; text-align:center; margin-top:12px;">
-                    <p style="margin:0 0 8px; font-weight:600;">Quét mã QR để thanh toán:</p>
-                    <img src="anh html/images/qr-thanhtoan.jpg" alt="Mã QR thanh toán" style="max-width:260px; border-radius:8px; border:1px solid #ddd;">
-                </div>
-            </div>
-
-            <div class="popup-actions">
-                <button type="button" class="btn-back" onclick="document.getElementById('popup-nangcap').classList.remove('active')">Quay lại</button>
-                <button type="submit" name="confirm_upgrade" value="1" class="btn-confirm">Xác nhận nâng cấp</button>
-            </div>
+            <button type="submit" class="btn-xacnhan">Xác nhận thanh toán</button>
         </form>
     </div>
 </div>
 
 <script>
-function moBangNangCap(rank, price) {
-    document.getElementById('target_rank').value = rank;
-    document.getElementById('ten-goi').innerText = rank;
-    document.getElementById('gia-goi').innerText = price;
-    document.getElementById('pay-cash').checked = true;
-    document.getElementById('qr-member-box').style.display = 'none';
-    document.getElementById('popup-nangcap').classList.add('active');
+function chonHang(rank, price) {
+    document.getElementById("selected_rank_input").value = rank;
+    document.getElementById("chon-goi-text").innerText = "Thành viên " + rank;
+    document.getElementById("chon-gia-text").innerText = Number(price).toLocaleString("vi-VN") + "đ";
+    document.getElementById("popup-nangcap").style.display = "flex";
+}
+function dongPopup() {
+    document.getElementById("popup-nangcap").style.display = "none";
+}
+function hienThiQR(show) {
+    document.getElementById("qr-area").style.display = show ? "block" : "none";
 }
 </script>
 <?php

@@ -1,9 +1,12 @@
 <?php
+require_once __DIR__ . '/../includes/auth.php';
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
+refresh_session_user();
 $current_user = isset($_SESSION['user']) ? $_SESSION['user']['fullname'] : '';
 $current_rank = isset($_SESSION['user']) ? $_SESSION['user']['member_rank'] : '';
+$current_is_admin = is_admin();
 $page_title = isset($page_title) ? $page_title : 'Doof Food - Website đặt đồ ăn';
 $cart_count = 0;
 if (!empty($_SESSION['cart'])) {
@@ -36,6 +39,7 @@ if (!empty($_SESSION['cart'])) {
                 <li><a href="cuahang.php">Hệ thống cửa hàng</a></li>
                 <li><a href="thanhvien.php">Ưu đãi thành viên</a></li>
                 <li><a href="dattiec.php">Đặt tiệc</a></li>
+                <li><a href="donhang.php"><i class="fa-solid fa-receipt"></i> Đơn hàng</a></li>
                 <li>
                     <a href="giohang.php">
                         <i class="fa-solid fa-cart-shopping"></i>
@@ -43,14 +47,15 @@ if (!empty($_SESSION['cart'])) {
                         <span id="cart-count"><?= $cart_count ?></span>
                     </a>
                 </li>
-                <?php if ($current_user): ?>
-                    <li><a href="food-list.php">Quản lý món</a></li>
+                <?php if ($current_is_admin): ?>
+                    <li><a href="admin-dashboard.php" class="nav-admin-link"><i class="fa-solid fa-shield-halved"></i> Quản trị Admin</a></li>
                 <?php endif; ?>
             </ul>
         </nav>
         <div class="user-action" style="margin-top:8px;">
             <?php if ($current_user): ?>
                 <span>Xin chào: <strong><?= htmlspecialchars($current_user) ?></strong> (<?= htmlspecialchars($current_rank) ?>)</span> |
+                <a href="doi-mat-khau.php">Đổi mật khẩu</a> |
                 <a href="logout.php">Đăng xuất</a>
             <?php else: ?>
                 <a href="login.php">Đăng nhập</a> |
@@ -58,6 +63,12 @@ if (!empty($_SESSION['cart'])) {
             <?php endif; ?>
         </div>
     </header>
+
+    <?php if (isset($_GET['error']) && $_GET['error'] === 'forbidden'): ?>
+        <div class="container" style="margin-top:16px;">
+            <div class="alert alert-error">Bạn không có quyền truy cập khu vực quản trị. Chỉ tài khoản Admin mới được phép thực hiện thao tác này.</div>
+        </div>
+    <?php endif; ?>
 
     <?php echo $content; ?>
 

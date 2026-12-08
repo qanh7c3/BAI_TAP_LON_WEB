@@ -201,6 +201,50 @@ function get_allowed_order_statuses() {
     return ['Chờ xác nhận QR', 'Đã đặt', 'Đang chuẩn bị', 'Đang giao', 'Hoàn thành', 'Đã hủy'];
 }
 
+function get_catering_service_prices() {
+    return [
+        'sinh-nhat' => 150000,
+        'su-kien' => 180000,
+        'van-phong' => 80000
+    ];
+}
+
+function get_catering_service_labels() {
+    return [
+        'sinh-nhat' => 'Tiệc sinh nhật',
+        'su-kien' => 'Sự kiện, hội nghị',
+        'van-phong' => 'Suất ăn văn phòng'
+    ];
+}
+
+function calculate_catering_pricing($service_type, $meal_quantity) {
+    $prices = get_catering_service_prices();
+    $unit_price = $prices[$service_type] ?? 120000;
+    $qty = max(1, (int)$meal_quantity);
+    $estimated_total = $unit_price * $qty;
+    $deposit_amount = max(300000, (int)round($estimated_total * 0.30));
+    return [
+        'unit_price' => $unit_price,
+        'estimated_total' => $estimated_total,
+        'deposit_amount' => $deposit_amount
+    ];
+}
+
+function get_allowed_catering_statuses() {
+    return ['Đã đặt cọc', 'Đã xác nhận', 'Đang chuẩn bị', 'Đang phục vụ', 'Hoàn thành', 'Đã hủy'];
+}
+
+function validate_payment_code($code) {
+    $clean = trim((string)$code);
+    if ($clean === '') {
+        return ['valid' => false, 'value' => '', 'error' => 'Vui lòng nhập mã xác thực thanh toán 6 chữ số từ Admin.'];
+    }
+    if (!preg_match('/^\d{6}$/', $clean)) {
+        return ['valid' => false, 'value' => $clean, 'error' => 'Mã xác thực thanh toán phải gồm đúng 6 chữ số.'];
+    }
+    return ['valid' => true, 'value' => $clean, 'error' => ''];
+}
+
 function handle_food_image_upload($file, $base_dir = null) {
     if (!isset($file) || !is_array($file) || !isset($file['error']) || $file['error'] === UPLOAD_ERR_NO_FILE) {
         return ['uploaded' => false, 'valid' => true, 'path' => '', 'error' => ''];

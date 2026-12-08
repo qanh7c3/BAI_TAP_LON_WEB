@@ -1,0 +1,112 @@
+<?php
+require_once __DIR__ . '/includes/auth.php';
+require_once __DIR__ . '/includes/orders.php';
+require_once __DIR__ . '/includes/validators.php';
+
+header('Content-Type: application/json; charset=utf-8');
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    http_response_code(405);
+    echo json_encode(['ok' => false, 'error' => 'Phương thức không được hỗ trợ.'], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+if (is_logged_in()) {
+    refresh_session_user();
+}
+
+$request_type = trim((string)($_POST['request_type'] ?? ''));
+$raw_method = trim((string)($_POST['payment_method'] ?? 'Chuyển khoản QR'));
+$method_lower = function_exists('mb_strtolower') ? mb_strtolower($raw_method, 'UTF-8') : strtolower($raw_method);
+if ($raw_method === 'COD' || $raw_method === 'cash' || strpos($method_lower, 'tiền mặt') !== false) {
+    $payment_method = 'Tiền mặt';
+} else {
+    $payment_method = 'Chuyển khoản QR';
+}
+
+$uid = isset($_SESSION['user']['user_id']) ? (int)$_SESSION['user']['user_id'] : null;
+$cust_name = normalize_whitespace($_POST['customer_name'] ?? ($_SESSION['user']['fullname'] ?? 'Khách hàng'));
+$cust_phone = normalize_vn_phone($_POST['customer_phone'] ?? ($_SESSION['user']['phone'] ?? ''));
+$cust_email = normalize_gmail($_POST['customer_email'] ?? ($_SESSION['user']['email'] ?? ''));
+$target_rank = '';
+$amount = 0;
+
+if ($request_type === 'register_membership') {
+    $target_rank = trim((string)($_POST['target_rank'] ?? ''));
+    if (!in_array($target_rank, ['Bạc', 'Vàng', 'Kim Cương'], true)) {
+        echo json_encode(['ok' => false, 'error' => 'Vui lòng chọn hạng thành viên trả phí hợp lệ (Bạc, Vàng hoặc Kim Cương).'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $amount = get_membership_price($target_rank);
+} elseif ($request_type === 'upgrade_membership') {
+    if (!is_logged_in()) {
+        echo json_encode(['ok' => false, 'error' => 'Vui lòng đăng nhập để nâng cấp hạng thành viên.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $target_rank = trim((string)($_POST['target_rank'] ?? ''));
+    if (!in_array($target_rank, ['Bạc', 'Vàng', 'Kim Cương'], true)) {
+        echo json_encode(['ok' => false, 'error' => 'Gói thành viên không hợp lệ.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $amount = get_membership_price($target_rank);
+} elseif ($request_type === 'order') {
+    if (empty($_SESSION['cart'])) {
+        echo json_encode(['ok' => false, 'error' => 'Giỏ hàng đang trống, không thể tạo mã thanh toán.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $totals = calculate_cart_totals();
+    $amount = (int)$totals['total'];
+    if ($cust_name === '') {
+        $cust_name = 'Khách đặt món';
+    }
+} elseif ($request_type === 'catering_deposit') {
+    $service_type = trim((string)($_POST['service_type'] ?? ''));
+    $q_check = validate_catering_quantity($_POST['meal_quantity'] ?? 0, 10, 5000);
+    if (!array_key_exists($service_type, get_catering_service_prices())) {
+        echo json_encode(['ok' => false, 'error' => 'Vui lòng chọn loại dịch vụ đặt tiệc trước khi lấy mã đặt cọc.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    if (!$q_check['valid']) {
+        echo json_encode(['ok' => false, 'error' => $q_check['error']], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $pricing = calculate_catering_pricing($service_type, $q_check['value']);
+    $amount = (int)$pricing['deposit_amount'];
+    if ($cust_name === '') {
+        $cust_name = 'Khách đặt tiệc';
+    }
+} else {
+    echo json_encode(['ok' => false, 'error' => 'Loại yêu cầu thanh toán không hợp lệ.'], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+$res = create_payment_code_request(
+    $request_type,
+    $payment_method,
+    $uid,
+    $cust_name,
+    $cust_phone,
+    $cust_email,
+    $target_rank,
+    $amount
+);
+disconnect_db();
+
+if (!$res || !$res['ok']) {
+    echo json_encode(['ok' => false, 'error' => 'Không thể tạo mã xác nhận thanh toán lúc này.'], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+if (!isset($_SESSION['pending_payment_req'])) {
+    $_SESSION['pending_payment_req'] = [];
+}
+$_SESSION['pending_payment_req'][$request_type] = (int)$res['request_id'];
+
+echo json_encode([
+    'ok' => true,
+    'request_id' => (int)$res['request_id'],
+    'reference_code' => $res['reference_code'],
+    'amount' => (int)$res['amount'],
+    'payment_method' => $res['payment_method'],
+    'message' => 'Đã gửi mã xác nhận thanh toán (' . $payment_method . ' - ' . number_format($amount, 0, ',', '.') . 'đ) tới Admin (' . ADMIN_GMAIL . ' / trang Quản trị Admin). Vui lòng nhận mã 6 số từ Admin và nhập vào ô bên dưới.'
+], JSON_UNESCAPED_UNICODE);

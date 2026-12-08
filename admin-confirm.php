@@ -52,22 +52,33 @@ disconnect_db();
 
 ob_start();
 ?>
-<main>
-    <div class="container">
-        <?php include 'includes/admin_nav.php'; ?>
-        <section class="booking-section">
-            <h2>Kết quả xác nhận từ Gmail Admin</h2>
-            <?php if ($msg_ok): ?>
-                <div class="alert alert-success"><?= $msg_ok ?></div>
-            <?php endif; ?>
-            <?php if ($msg_err): ?>
-                <div class="alert alert-error"><?= htmlspecialchars($msg_err) ?></div>
-            <?php endif; ?>
-            <p style="margin-top:16px;">
-                <a href="admin-requests.php" class="continue-shopping">Quay lại trang Xác nhận QR & Mật khẩu</a>
-            </p>
-        </section>
-    </div>
+<main class="admin-shell">
+    <section class="admin-banner">
+        <div>
+            <h1><i class="fa-solid fa-envelope-circle-check"></i> Xác nhận Liên kết Admin</h1>
+            <p>Xử lý phê duyệt yêu cầu thanh toán hoặc đổi mật khẩu gửi qua Gmail Admin.</p>
+        </div>
+        <div class="admin-banner-actions">
+            <a href="admin-requests.php" class="btn-white-outline"><i class="fa-solid fa-arrow-left"></i> Về Mã & Mật khẩu</a>
+        </div>
+    </section>
+
+    <?php include 'includes/admin_nav.php'; ?>
+
+    <section class="admin-card">
+        <div class="admin-card-header">
+            <h3>Kết quả xác nhận từ Gmail Admin</h3>
+        </div>
+        <?php if ($msg_ok): ?>
+            <div class="alert alert-success"><?= $msg_ok ?></div>
+        <?php endif; ?>
+        <?php if ($msg_err): ?>
+            <div class="alert alert-error"><?= htmlspecialchars($msg_err) ?></div>
+        <?php endif; ?>
+        <p style="margin-top:16px;">
+            <a href="admin-requests.php" class="btn-primary-sm" style="padding:10px 18px;">Quay lại trang Mã xác thực & Mật khẩu</a>
+        </p>
+    </section>
 </main>
 <?php
 $content = ob_get_clean();

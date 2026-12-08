@@ -6,7 +6,7 @@ require_once 'includes/orders.php';
 
 redirect_if_not_admin();
 
-$page_title = 'Bảng điều khiển Admin - Doof Food';
+$page_title = 'Quản trị Doof Food - Tổng quan';
 $foods = get_all_foods();
 $stores = get_all_stores(false);
 $orders = get_all_orders('all', '');
@@ -15,14 +15,11 @@ $caterings = get_all_catering();
 $pending_qr = get_qr_requests('pending');
 $pending_pw = get_password_requests('pending');
 
-$order_qr_wait = 0;
 $order_placed = 0;
 $order_shipping = 0;
 $total_revenue = 0;
 foreach ($orders as $o) {
-    if ($o['order_status'] === 'Chờ xác nhận QR') {
-        $order_qr_wait++;
-    } elseif (in_array($o['order_status'], ['Đã đặt', 'Đang chuẩn bị'], true)) {
+    if (in_array($o['order_status'], ['Chờ xác nhận QR', 'Đã đặt', 'Đang chuẩn bị'], true)) {
         $order_placed++;
     } elseif ($o['order_status'] === 'Đang giao') {
         $order_shipping++;
@@ -31,64 +28,176 @@ foreach ($orders as $o) {
         $total_revenue += (int)$o['total_amount'];
     }
 }
+$recent_orders = array_slice($orders, 0, 5);
+$recent_codes = array_slice($pending_qr, 0, 6);
 disconnect_db();
+
+$req_type_labels = [
+    'order' => 'Đơn đồ ăn',
+    'register_membership' => 'Đăng ký hạng',
+    'upgrade_membership' => 'Nâng cấp hạng',
+    'catering_deposit' => 'Đặt cọc tiệc 30%'
+];
 
 ob_start();
 ?>
-<main>
-    <div class="container">
-        <div class="page-banner">
+<main class="admin-shell">
+    <section class="admin-banner">
+        <div>
             <h1><i class="fa-solid fa-shield-halved"></i> Trung tâm Quản trị Doof Food</h1>
-            <p>Quản lý toàn bộ món ăn, cửa hàng, đơn hàng, tài khoản và phê duyệt QR / đổi mật khẩu từ <code>qanh7c3@gmail.com</code>.</p>
+            <p>Theo dõi doanh thu, cấp mã xác nhận thanh toán 6 số và quản lý vận hành hệ thống.</p>
         </div>
+        <div class="admin-banner-actions">
+            <a href="food-add.php" class="btn-white-outline"><i class="fa-solid fa-plus"></i> Thêm món ăn</a>
+            <a href="admin-requests.php" class="btn-white-outline"><i class="fa-solid fa-key"></i> Duyệt mã & Mật khẩu</a>
+        </div>
+    </section>
 
-        <?php include 'includes/admin_nav.php'; ?>
+    <?php include 'includes/admin_nav.php'; ?>
 
-        <div class="admin-stats-grid">
-            <div class="admin-stat-card">
-                <h3>Tổng số món ăn</h3>
+    <section class="admin-stats-grid">
+        <div class="admin-stat-card">
+            <div class="stat-icon"><i class="fa-solid fa-utensils"></i></div>
+            <div class="stat-meta">
+                <h3>Món ăn thực đơn</h3>
                 <div class="stat-num"><?= count($foods) ?></div>
+                <small><a href="food-list.php">Quản lý danh sách →</a></small>
             </div>
-            <div class="admin-stat-card">
-                <h3>Hệ thống cửa hàng</h3>
+        </div>
+        <div class="admin-stat-card">
+            <div class="stat-icon"><i class="fa-solid fa-store"></i></div>
+            <div class="stat-meta">
+                <h3>Chi nhánh cửa hàng</h3>
                 <div class="stat-num"><?= count($stores) ?></div>
+                <small><a href="admin-stores.php">Thêm / Sửa cửa hàng →</a></small>
             </div>
-            <div class="admin-stat-card">
-                <h3>Tài khoản người dùng</h3>
+        </div>
+        <div class="admin-stat-card">
+            <div class="stat-icon"><i class="fa-solid fa-users"></i></div>
+            <div class="stat-meta">
+                <h3>Tài khoản khách hàng</h3>
                 <div class="stat-num"><?= count($users) ?></div>
+                <small><a href="admin-users.php">Phân quyền & Hạng →</a></small>
             </div>
-            <div class="admin-stat-card">
-                <h3>Tổng đơn hàng</h3>
+        </div>
+        <div class="admin-stat-card">
+            <div class="stat-icon"><i class="fa-solid fa-box"></i></div>
+            <div class="stat-meta">
+                <h3>Đơn đồ ăn</h3>
                 <div class="stat-num"><?= count($orders) ?></div>
-                <small>Chờ QR: <?= $order_qr_wait ?> | Đã đặt: <?= $order_placed ?> | Đang giao: <?= $order_shipping ?></small>
+                <small>Đã đặt: <?= $order_placed ?> | Đang giao: <?= $order_shipping ?></small>
             </div>
-            <div class="admin-stat-card">
-                <h3>Doanh thu tạm tính</h3>
-                <div class="stat-num"><?= number_format($total_revenue, 0, ',', '.') ?>đ</div>
-            </div>
-            <div class="admin-stat-card">
-                <h3>Yêu cầu chờ Admin duyệt</h3>
-                <div class="stat-num" style="color:#ea580c;"><?= count($pending_qr) + count($pending_pw) ?></div>
-                <small>QR: <?= count($pending_qr) ?> | Đổi mật khẩu: <?= count($pending_pw) ?></small>
-            </div>
-            <div class="admin-stat-card">
-                <h3>Yêu cầu đặt tiệc</h3>
+        </div>
+        <div class="admin-stat-card">
+            <div class="stat-icon"><i class="fa-solid fa-champagne-glasses"></i></div>
+            <div class="stat-meta">
+                <h3>Đơn đặt tiệc</h3>
                 <div class="stat-num"><?= count($caterings) ?></div>
+                <small><a href="admin-orders.php#catering-sec">Xem đơn cọc tiệc →</a></small>
             </div>
         </div>
+        <div class="admin-stat-card">
+            <div class="stat-icon"><i class="fa-solid fa-sack-dollar"></i></div>
+            <div class="stat-meta">
+                <h3>Doanh thu tạm tính</h3>
+                <div class="stat-num" style="color:#ee4d2d;"><?= number_format($total_revenue, 0, ',', '.') ?>đ</div>
+                <small>Chờ xác nhận: <?= count($pending_qr) + count($pending_pw) ?> yêu cầu</small>
+            </div>
+        </div>
+    </section>
 
-        <div class="order-column-box">
-            <h3>Thao tác nhanh cho Quản trị viên</h3>
-            <div style="display:flex;flex-wrap:wrap;gap:12px;margin-top:12px;">
-                <a href="food-add.php" class="continue-shopping"><i class="fa-solid fa-plus"></i> Thêm món ăn mới (Kéo thả ảnh)</a>
-                <a href="admin-stores.php" class="continue-shopping"><i class="fa-solid fa-store"></i> Thêm / Sửa cửa hàng</a>
-                <a href="admin-orders.php" class="continue-shopping"><i class="fa-solid fa-truck-fast"></i> Cập nhật đơn Đã đặt / Đang giao</a>
-                <a href="admin-users.php" class="continue-shopping"><i class="fa-solid fa-user-gear"></i> Phân quyền & Hạng tài khoản</a>
-                <a href="admin-requests.php" class="continue-shopping"><i class="fa-solid fa-envelope-circle-check"></i> Duyệt QR & Đổi mật khẩu</a>
+    <div class="admin-two-col">
+        <section class="admin-card">
+            <div class="admin-card-header">
+                <h3><i class="fa-solid fa-key"></i> Mã xác thực thanh toán đang chờ cấp (<?= count($pending_qr) ?>)</h3>
+                <a href="admin-requests.php" class="btn-outline-sm">Xem tất cả</a>
             </div>
-        </div>
+            <?php if (empty($recent_codes)): ?>
+                <p style="color:#64748b;margin:0;">Hiện không có giao dịch nào đang chờ mã xác nhận 6 số.</p>
+            <?php else: ?>
+                <div class="table-responsive">
+                    <table class="admin-table">
+                        <thead>
+                            <tr>
+                                <th>Mã 6 số</th>
+                                <th>Giao dịch</th>
+                                <th>Khách hàng</th>
+                                <th>Số tiền</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($recent_codes as $rc): ?>
+                                <tr>
+                                    <td>
+                                        <?php if (!empty($rc['verify_code'])): ?>
+                                            <span class="otp-code-pill"><?= htmlspecialchars($rc['verify_code']) ?></span>
+                                            <button type="button" class="btn-copy-code" onclick="copyCode('<?= htmlspecialchars($rc['verify_code']) ?>', this)">Copy</button>
+                                        <?php else: ?>
+                                            <span style="color:#94a3b8;">Link duyệt</span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td>
+                                        <strong><?= htmlspecialchars($req_type_labels[$rc['request_type']] ?? $rc['request_type']) ?></strong><br>
+                                        <small><?= htmlspecialchars($rc['payment_method'] ?: 'QR') ?></small>
+                                    </td>
+                                    <td>
+                                        <?= htmlspecialchars($rc['customer_name']) ?><br>
+                                        <small><?= htmlspecialchars($rc['customer_phone'] ?: '-') ?></small>
+                                    </td>
+                                    <td><strong style="color:#ee4d2d;"><?= number_format((int)$rc['amount'], 0, ',', '.') ?>đ</strong></td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php endif; ?>
+        </section>
+
+        <section class="admin-card">
+            <div class="admin-card-header">
+                <h3><i class="fa-solid fa-receipt"></i> Đơn hàng mới nhất</h3>
+                <a href="admin-orders.php" class="btn-outline-sm">Quản lý đơn hàng</a>
+            </div>
+            <?php if (empty($recent_orders)): ?>
+                <p style="color:#64748b;margin:0;">Chưa có đơn hàng nào trong hệ thống.</p>
+            <?php else: ?>
+                <div class="table-responsive">
+                    <table class="admin-table">
+                        <thead>
+                            <tr>
+                                <th>Mã đơn</th>
+                                <th>Khách nhận</th>
+                                <th>Tổng tiền</th>
+                                <th>Trạng thái</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($recent_orders as $ro): ?>
+                                <tr>
+                                    <td><strong>#<?= htmlspecialchars($ro['order_code']) ?></strong></td>
+                                    <td><?= htmlspecialchars($ro['customer_name']) ?><br><small><?= htmlspecialchars($ro['customer_phone']) ?></small></td>
+                                    <td><strong><?= number_format((int)$ro['total_amount'], 0, ',', '.') ?>đ</strong></td>
+                                    <td><span class="badge <?= get_order_badge_class($ro['order_status']) ?>"><?= htmlspecialchars($ro['order_status']) ?></span></td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php endif; ?>
+        </section>
     </div>
 </main>
+
+<script>
+function copyCode(code, btn) {
+    if (navigator.clipboard) {
+        navigator.clipboard.writeText(code);
+    }
+    var old = btn.innerText;
+    btn.innerText = 'Đã chép';
+    setTimeout(function() { btn.innerText = old; }, 1200);
+}
+</script>
 <?php
 $content = ob_get_clean();
 include 'layouts/main.php';

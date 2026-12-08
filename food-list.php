@@ -18,29 +18,39 @@ $cat_labels = [
 
 ob_start();
 ?>
-<main>
-    <div class="container">
-        <?php include 'includes/admin_nav.php'; ?>
+<main class="admin-shell">
+    <section class="admin-banner">
+        <div>
+            <h1><i class="fa-solid fa-utensils"></i> Quản lý Món ăn Thực đơn</h1>
+            <p>Thêm món mới với kéo thả hình ảnh xem trước, chỉnh sửa giá và quản lý danh mục món.</p>
+        </div>
+        <div class="admin-banner-actions">
+            <a href="food-add.php" class="btn-white-outline"><i class="fa-solid fa-plus"></i> Thêm món ăn mới</a>
+        </div>
+    </section>
 
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:16px;">
-            <h2>Quản lý danh sách món ăn (Admin)</h2>
-            <a href="food-add.php" class="continue-shopping"><i class="fa-solid fa-plus"></i> Thêm món ăn mới</a>
+    <?php include 'includes/admin_nav.php'; ?>
+
+    <?php if (!empty($_GET['deleted'])): ?>
+        <div class="alert alert-success">Đã xóa món ăn khỏi thực đơn thành công!</div>
+    <?php endif; ?>
+
+    <section class="admin-card">
+        <div class="admin-card-header">
+            <h3><i class="fa-solid fa-bowl-food"></i> Danh sách món ăn (<?= count($foods) ?>)</h3>
+            <a href="food-add.php" class="btn-primary-sm"><i class="fa-solid fa-plus"></i> Thêm món mới</a>
         </div>
 
-        <?php if (!empty($_GET['deleted'])): ?>
-            <div class="alert alert-success">Đã xóa món ăn thành công!</div>
-        <?php endif; ?>
-
-        <form method="GET" action="food-list.php" style="margin: 12px 0; display:flex; gap:8px; flex-wrap:wrap;">
-            <input type="text" name="q" placeholder="Tìm theo ID hoặc tên món..." value="<?= htmlspecialchars($q) ?>" style="max-width:300px;margin:0;">
-            <button type="submit">Tìm</button>
+        <form method="GET" action="food-list.php" class="admin-filter-bar">
+            <input type="text" name="q" placeholder="Tìm theo ID hoặc tên món..." value="<?= htmlspecialchars($q) ?>">
+            <button type="submit" class="btn-primary-sm" style="padding:9px 16px;">Tìm kiếm</button>
             <?php if ($q !== ''): ?>
-                <a href="food-list.php" class="btn-back" style="padding:8px 14px;text-decoration:none;">Xóa lọc</a>
+                <a href="food-list.php" class="btn-outline-sm" style="padding:9px 14px;">Xóa lọc</a>
             <?php endif; ?>
         </form>
 
         <div class="table-responsive">
-            <table>
+            <table class="admin-table">
                 <thead>
                     <tr>
                         <th>ID</th>
@@ -48,7 +58,7 @@ ob_start();
                         <th>Tên món</th>
                         <th>Danh mục</th>
                         <th>Giá cơ bản</th>
-                        <th>Tùy chọn</th>
+                        <th>Tùy chọn khẩu phần</th>
                         <th>Địa chỉ quán</th>
                         <th>Thao tác</th>
                     </tr>
@@ -64,10 +74,10 @@ ob_start();
                         }
                     ?>
                         <tr>
-                            <td>#<?= (int)$item['food_id'] ?></td>
+                            <td><strong>#<?= (int)$item['food_id'] ?></strong></td>
                             <td>
                                 <?php if (!empty($item['food_image'])): ?>
-                                    <img src="<?= htmlspecialchars($item['food_image']) ?>" alt="" style="width:68px;height:52px;object-fit:cover;border-radius:6px;border:1px solid #e2e8f0;">
+                                    <img src="<?= htmlspecialchars($item['food_image']) ?>" alt="" style="width:72px;height:54px;object-fit:cover;border-radius:8px;border:1px solid #e5e5e5;">
                                 <?php else: ?>
                                     <span style="color:#94a3b8;">Không ảnh</span>
                                 <?php endif; ?>
@@ -75,19 +85,19 @@ ob_start();
                             <td>
                                 <strong><?= htmlspecialchars($item['food_name']) ?></strong>
                                 <?php if (!empty($item['food_tag'])): ?>
-                                    <br><small style="color:#ea580c;"><?= htmlspecialchars($item['food_tag']) ?></small>
+                                    <br><small style="color:#ee4d2d;font-weight:600;"><?= htmlspecialchars($item['food_tag']) ?></small>
                                 <?php endif; ?>
                             </td>
-                            <td><?= htmlspecialchars($cat_labels[$item['food_category']] ?? $item['food_category']) ?></td>
-                            <td><strong><?= number_format((int)$item['food_price'], 0, ',', '.') ?>đ</strong></td>
+                            <td><span class="badge badge-user"><?= htmlspecialchars($cat_labels[$item['food_category']] ?? $item['food_category']) ?></span></td>
+                            <td><strong style="color:#ee4d2d;"><?= number_format((int)$item['food_price'], 0, ',', '.') ?>đ</strong></td>
                             <td><small><?= htmlspecialchars($item['food_options'] ?: '-') ?></small></td>
-                            <td><?= htmlspecialchars($item['food_address']) ?></td>
+                            <td><small><?= htmlspecialchars($item['food_address']) ?></small></td>
                             <td>
                                 <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                                    <a href="food-edit.php?id=<?= (int)$item['food_id'] ?>" class="btn-edit" style="padding:6px 10px;text-decoration:none;border-radius:5px;">Sửa</a>
+                                    <a href="food-edit.php?id=<?= (int)$item['food_id'] ?>" class="btn-edit-sm"><i class="fa-solid fa-pen"></i> Sửa</a>
                                     <form method="post" action="food-delete.php" style="margin:0;">
                                         <input type="hidden" name="id" value="<?= (int)$item['food_id'] ?>">
-                                        <button type="submit" name="delete" value="1" onclick="return confirm('Bạn có chắc muốn xóa món này không?');" style="background:#dc2626;color:#fff;border:none;padding:6px 10px;border-radius:5px;cursor:pointer;">Xóa</button>
+                                        <button type="submit" name="delete" value="1" class="btn-danger-sm" onclick="return confirm('Bạn có chắc muốn xóa món này không?');"><i class="fa-solid fa-trash"></i> Xóa</button>
                                     </form>
                                 </div>
                             </td>
@@ -96,7 +106,7 @@ ob_start();
                 </tbody>
             </table>
         </div>
-    </div>
+    </section>
 </main>
 <?php
 $content = ob_get_clean();

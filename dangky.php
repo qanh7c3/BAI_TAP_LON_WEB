@@ -9,41 +9,36 @@ $username = '';
 $fullname = '';
 $phone = '';
 $email = '';
-$member_rank = 'Không hạng';
-$reg_payment_method = 'cash';
-$confirm_rank_payment = false;
+$preselect_rank = trim((string)($_GET['rank'] ?? 'Không hạng'));
+$member_rank = in_array($preselect_rank, get_allowed_ranks(), true) ? $preselect_rank : 'Không hạng';
+$reg_payment_method = '';
+$payment_verify_code = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $raw_username = $_POST['username'] ?? '';
-    $raw_fullname = $_POST['fullname'] ?? '';
-    $raw_phone = $_POST['phone'] ?? '';
-    $raw_email = $_POST['email'] ?? '';
-    $selected_rank = $_POST['member_rank'] ?? 'Không hạng';
-    $reg_payment_method = ($_POST['reg_payment_method'] ?? 'cash') === 'qr' ? 'qr' : 'cash';
-    $confirm_rank_payment = !empty($_POST['confirm_rank_payment']);
+    $u_check = validate_username($_POST['username'] ?? '');
+    $n_check = validate_fullname($_POST['fullname'] ?? '');
+    $p_check = validate_vn_phone($_POST['phone'] ?? '');
+    $e_check = validate_gmail($_POST['email'] ?? '', true);
+    $selected_rank = trim((string)($_POST['member_rank'] ?? 'Không hạng'));
+    $reg_payment_method = trim((string)($_POST['reg_payment_method'] ?? ''));
+    $payment_verify_code = trim((string)($_POST['payment_verify_code'] ?? ''));
     $password = $_POST['password'] ?? '';
     $confirm_password = $_POST['confirm_password'] ?? '';
 
-    $u_check = validate_username($raw_username);
     $username = $u_check['value'];
+    $fullname = $n_check['value'];
+    $phone = $p_check['value'];
+    $email = $e_check['value'];
+
     if (!$u_check['valid']) {
         $errors[] = $u_check['error'];
     }
-
-    $n_check = validate_fullname($raw_fullname);
-    $fullname = $n_check['value'];
     if (!$n_check['valid']) {
         $errors[] = $n_check['error'];
     }
-
-    $p_check = validate_vn_phone($raw_phone);
-    $phone = $p_check['value'];
     if (!$p_check['valid']) {
         $errors[] = $p_check['error'];
     }
-
-    $e_check = validate_gmail($raw_email, true);
-    $email = $e_check['value'];
     if (!$e_check['valid']) {
         $errors[] = $e_check['error'];
     }
@@ -65,40 +60,60 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $is_paid_rank = ($selected_rank !== 'Không hạng');
         $final_rank = 'Không hạng';
         $reg_flag = '1';
+        $verified_req = null;
 
-        if ($is_paid_rank && $confirm_rank_payment) {
-            if ($reg_payment_method === 'cash') {
-                $final_rank = $selected_rank;
-            } else {
-                // Thanh toán QR: tạo tài khoản Không hạng trước, chờ Admin xác nhận Gmail để lên hạng
+        if ($is_paid_rank) {
+            if ($reg_payment_method === '' && $payment_verify_code === '') {
+                // Chưa chọn thanh toán và chưa nhập mã: cho phép tạo tài khoản ở mức Không hạng
                 $final_rank = 'Không hạng';
+                $reg_flag = 'no_payment';
+            } elseif (!in_array($reg_payment_method, ['Tiền mặt', 'Chuyển khoản QR'], true)) {
+                $errors[] = 'Vui lòng chọn phương thức thanh toán (Tiền mặt hoặc Chuyển khoản QR).';
+            } else {
+                $pref_id = (int)($_SESSION['pending_payment_req']['register_membership'] ?? 0);
+                $verify_err = '';
+                $verified_req = verify_and_consume_payment_code(
+                    'register_membership',
+                    $payment_verify_code,
+                    get_membership_price($selected_rank),
+                    $selected_rank,
+                    $pref_id,
+                    null,
+                    null,
+                    null,
+                    '',
+                    $verify_err
+                );
+                if (!$verified_req) {
+                    $errors[] = $verify_err;
+                } else {
+                    $final_rank = $selected_rank;
+                }
             }
-        } elseif ($is_paid_rank && !$confirm_rank_payment) {
-            $reg_flag = 'no_payment';
         }
 
-        $new_user_id = register_user($username, $password, $fullname, $phone, $email, $final_rank);
-        if ($new_user_id) {
-            if ($is_paid_rank && $confirm_rank_payment && $reg_payment_method === 'qr') {
-                $amount = get_membership_price($selected_rank);
-                create_qr_request(
-                    'register_membership',
-                    $new_user_id,
-                    null,
-                    'REG-' . $new_user_id,
-                    $fullname,
-                    $phone,
-                    $email,
-                    $selected_rank,
-                    $amount
-                );
-                $reg_flag = 'qr_pending';
+        if (empty($errors)) {
+            $new_user_id = register_user($username, $password, $fullname, $phone, $email, $final_rank);
+            if ($new_user_id) {
+                if ($verified_req) {
+                    global $conn;
+                    connect_db();
+                    $ref = 'REG-' . $new_user_id;
+                    $upd = mysqli_prepare($conn, 'UPDATE tb_qr_requests SET user_id = ?, reference_code = ? WHERE request_id = ?');
+                    if ($upd) {
+                        $req_id_int = (int)$verified_req['request_id'];
+                        mysqli_stmt_bind_param($upd, 'isi', $new_user_id, $ref, $req_id_int);
+                        mysqli_stmt_execute($upd);
+                        mysqli_stmt_close($upd);
+                    }
+                    unset($_SESSION['pending_payment_req']['register_membership']);
+                }
+                disconnect_db();
+                header('Location: login.php?registered=' . $reg_flag);
+                exit;
+            } else {
+                $errors[] = 'Tên đăng nhập đã tồn tại trong hệ thống.';
             }
-            disconnect_db();
-            header('Location: login.php?registered=' . $reg_flag);
-            exit;
-        } else {
-            $errors[] = 'Tên đăng nhập đã tồn tại trong hệ thống.';
         }
         disconnect_db();
     }
@@ -122,49 +137,57 @@ ob_start();
         <form method="post" action="dangky.php">
             <label for="username">Tên đăng nhập:</label>
             <input type="text" id="username" name="username" value="<?= htmlspecialchars($username) ?>" placeholder="VD: nguyenvana" required>
-            <span class="hint-text">4-30 ký tự chữ thường, số, dấu chấm hoặc gạch dưới (tự động chuẩn hóa chữ thường).</span>
+            <span class="hint-text">4-30 ký tự chữ thường, số, dấu chấm hoặc gạch dưới.</span>
 
             <label for="fullname">Họ và tên:</label>
             <input type="text" id="fullname" name="fullname" value="<?= htmlspecialchars($fullname) ?>" placeholder="VD: Nguyễn Văn An" required>
 
             <label for="phone">Số điện thoại:</label>
             <input type="text" id="phone" name="phone" value="<?= htmlspecialchars($phone) ?>" placeholder="VD: 0987654321" required>
-            <span class="hint-text">Chuẩn 10 số Việt Nam (03, 05, 07, 08, 09; hỗ trợ +84 tự động chuyển về 0).</span>
+            <span class="hint-text">Chuẩn 10 số Việt Nam (03, 05, 07, 08, 09).</span>
 
             <label for="email">Gmail:</label>
             <input type="email" id="email" name="email" value="<?= htmlspecialchars($email) ?>" placeholder="VD: tenban@gmail.com" required>
 
             <label for="member_rank">Hạng thành viên mong muốn:</label>
-            <select id="member_rank" name="member_rank" onchange="toggleRankPaymentBox()">
+            <select id="member_rank" name="member_rank" onchange="toggleRankPaymentCard()">
                 <option value="Không hạng" data-price="0" <?= $member_rank === 'Không hạng' ? 'selected' : '' ?>>Không hạng - Miễn phí (0đ)</option>
                 <option value="Bạc" data-price="49000" <?= $member_rank === 'Bạc' ? 'selected' : '' ?>>Thành viên Bạc - 49.000đ / tháng (Giảm 5%)</option>
                 <option value="Vàng" data-price="99000" <?= $member_rank === 'Vàng' ? 'selected' : '' ?>>Thành viên Vàng - 99.000đ / tháng (Giảm 10%)</option>
                 <option value="Kim Cương" data-price="199000" <?= $member_rank === 'Kim Cương' ? 'selected' : '' ?>>Thành viên Kim Cương - 199.000đ / tháng (Giảm 15%)</option>
             </select>
 
-            <div id="rank-payment-box" class="payment-alert-box" style="display:none;">
-                <p><strong>Thanh toán phí kích hoạt hạng thành viên: <span id="rank-fee-display">0đ</span></strong></p>
-                <p style="margin-top:6px;">Nếu chưa thanh toán phí, hệ thống sẽ tự động đặt tài khoản ở mức <strong>Không hạng</strong>.</p>
-                <div style="margin:10px 0;">
-                    <label style="font-weight:normal;">
-                        <input type="radio" name="reg_payment_method" value="cash" <?= $reg_payment_method === 'cash' ? 'checked' : '' ?> onchange="toggleRegQR()">
-                        Thanh toán tiền mặt trực tiếp tại quầy (kích hoạt ngay)
-                    </label><br>
-                    <label style="font-weight:normal;">
-                        <input type="radio" name="reg_payment_method" value="qr" <?= $reg_payment_method === 'qr' ? 'checked' : '' ?> onchange="toggleRegQR()">
-                        Chuyển khoản QR (gửi yêu cầu tới Gmail Admin qanh7c3@gmail.com để duyệt)
-                    </label>
+            <div id="rank-payment-box" class="payment-verify-card" style="display:none;">
+                <h4><i class="fa-solid fa-shield-halved"></i> Xác thực thanh toán phí hạng: <span id="rank-fee-display">0đ</span></h4>
+                <p style="margin:0 0 10px;font-size:13px;color:#555;">
+                    Để kích hoạt hạng trả phí ngay khi đăng ký, vui lòng chọn phương thức thanh toán, gửi mã xác nhận tới Admin rồi nhập mã 6 số vào ô dưới. Nếu bỏ trống thanh toán, tài khoản mặc định là <strong>Không hạng</strong>.
+                </p>
+
+                <label for="reg_payment_method">Phương thức thanh toán:</label>
+                <select id="reg_payment_method" name="reg_payment_method" onchange="toggleRegMethod()">
+                    <option value="" <?= $reg_payment_method === '' ? 'selected' : '' ?>>-- Chưa thanh toán (đăng ký Không hạng) --</option>
+                    <option value="Tiền mặt" <?= $reg_payment_method === 'Tiền mặt' ? 'selected' : '' ?>>Thanh toán tiền mặt tại quầy (xác thực mã Admin)</option>
+                    <option value="Chuyển khoản QR" <?= $reg_payment_method === 'Chuyển khoản QR' ? 'selected' : '' ?>>Chuyển khoản QR (xác thực mã Admin)</option>
+                </select>
+
+                <div id="reg-qr-preview" class="payment-qr-box" style="display:none;">
+                    <p style="margin:0;font-weight:600;">Quét mã QR chuyển đúng số tiền: <strong id="reg-qr-amount" style="color:#ee4d2d;">0đ</strong></p>
+                    <img src="anh html/images/qr-thanhtoan.jpg" alt="QR thanh toán Doof Food">
                 </div>
 
-                <div id="reg-qr-preview" style="display:none;text-align:center;margin:10px 0;">
-                    <p>Quét mã QR bên dưới để chuyển đúng số tiền: <strong id="reg-qr-amount">0đ</strong></p>
-                    <img src="anh html/images/qr-thanhtoan.jpg" alt="QR thanh toán Doof Food" style="max-width:210px;border-radius:8px;border:1px solid #fdba74;">
-                </div>
+                <div id="reg-otp-area" style="display:none;">
+                    <div class="code-request-row">
+                        <button type="button" class="btn-send-code" onclick="requestRegisterPaymentCode()">
+                            <i class="fa-solid fa-paper-plane"></i> Gửi mã xác nhận thanh toán tới Admin
+                        </button>
+                    </div>
+                    <div id="reg-code-status" class="code-status-msg"></div>
 
-                <label style="font-weight:600;display:flex;align-items:center;gap:8px;">
-                    <input type="checkbox" name="confirm_rank_payment" value="1" <?= $confirm_rank_payment ? 'checked' : '' ?>>
-                    Tôi xác nhận đã thanh toán / chuyển khoản phí nâng hạng thành viên
-                </label>
+                    <div class="otp-input-wrap">
+                        <label for="payment_verify_code">Nhập mã xác nhận 6 số từ Admin:</label>
+                        <input type="text" id="payment_verify_code" name="payment_verify_code" class="otp-input" maxlength="6" pattern="\d{6}" value="<?= htmlspecialchars($payment_verify_code) ?>" placeholder="••••••">
+                    </div>
+                </div>
             </div>
 
             <label for="password">Mật khẩu:</label>
@@ -173,14 +196,14 @@ ob_start();
             <label for="confirm_password">Nhập lại mật khẩu:</label>
             <input type="password" id="confirm_password" name="confirm_password" placeholder="Nhập lại mật khẩu" required>
 
-            <button type="submit">Đăng ký</button>
+            <button type="submit">Đăng ký tài khoản</button>
         </form>
         <p style="margin-top:14px;"><a href="login.php">Đã có tài khoản? Đăng nhập</a></p>
     </section>
 </main>
 
 <script>
-function toggleRankPaymentBox() {
+function toggleRankPaymentCard() {
     var sel = document.getElementById('member_rank');
     var box = document.getElementById('rank-payment-box');
     var opt = sel.options[sel.selectedIndex];
@@ -193,18 +216,52 @@ function toggleRankPaymentBox() {
     } else {
         box.style.display = 'none';
     }
-    toggleRegQR();
+    toggleRegMethod();
 }
-function toggleRegQR() {
-    var checked = document.querySelector('input[name="reg_payment_method"]:checked');
+
+function toggleRegMethod() {
+    var method = document.getElementById('reg_payment_method').value;
     var qrBox = document.getElementById('reg-qr-preview');
-    if (checked && checked.value === 'qr') {
-        qrBox.style.display = 'block';
-    } else {
-        qrBox.style.display = 'none';
-    }
+    var otpArea = document.getElementById('reg-otp-area');
+    otpArea.style.display = (method !== '') ? 'block' : 'none';
+    qrBox.style.display = (method === 'Chuyển khoản QR') ? 'block' : 'none';
 }
-toggleRankPaymentBox();
+
+function requestRegisterPaymentCode() {
+    var statusEl = document.getElementById('reg-code-status');
+    var method = document.getElementById('reg_payment_method').value;
+    var rank = document.getElementById('member_rank').value;
+    if (!method) {
+        statusEl.className = 'code-status-msg err';
+        statusEl.innerText = 'Vui lòng chọn phương thức thanh toán trong danh sách trước.';
+        return;
+    }
+    var fd = new FormData();
+    fd.append('request_type', 'register_membership');
+    fd.append('payment_method', method);
+    fd.append('target_rank', rank);
+    fd.append('customer_name', document.getElementById('fullname').value || 'Khách đăng ký mới');
+    fd.append('customer_phone', document.getElementById('phone').value || '');
+    fd.append('customer_email', document.getElementById('email').value || '');
+
+    fetch('api-payment-code.php', { method: 'POST', body: fd })
+        .then(function(r) { return r.json(); })
+        .then(function(res) {
+            if (res.ok) {
+                statusEl.className = 'code-status-msg ok';
+                statusEl.innerText = res.message;
+            } else {
+                statusEl.className = 'code-status-msg err';
+                statusEl.innerText = res.error || 'Không thể gửi mã xác nhận.';
+            }
+        })
+        .catch(function() {
+            statusEl.className = 'code-status-msg err';
+            statusEl.innerText = 'Lỗi kết nối máy chủ khi gửi mã.';
+        });
+}
+
+toggleRankPaymentCard();
 </script>
 <?php
 $content = ob_get_clean();

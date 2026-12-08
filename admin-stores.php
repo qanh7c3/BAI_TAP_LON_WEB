@@ -77,55 +77,75 @@ disconnect_db();
 
 ob_start();
 ?>
-<main>
-    <div class="container">
-        <?php include 'includes/admin_nav.php'; ?>
+<main class="admin-shell">
+    <section class="admin-banner">
+        <div>
+            <h1><i class="fa-solid fa-store"></i> Quản lý Hệ thống Cửa hàng</h1>
+            <p>Thêm, chỉnh sửa, bật/tắt chi nhánh hiển thị trực tiếp trên trang Cửa hàng khách hàng.</p>
+        </div>
+        <div class="admin-banner-actions">
+            <a href="cuahang.php" class="btn-white-outline"><i class="fa-solid fa-eye"></i> Xem trang Cửa hàng</a>
+        </div>
+    </section>
 
-        <h2>Quản lý hệ thống cửa hàng (Admin)</h2>
-        <?php if ($msg_ok): ?><div class="alert alert-success"><?= htmlspecialchars($msg_ok) ?></div><?php endif; ?>
-        <?php if ($msg_err): ?><div class="alert alert-error"><?= htmlspecialchars($msg_err) ?></div><?php endif; ?>
+    <?php include 'includes/admin_nav.php'; ?>
 
-        <section class="booking-section" style="margin-top:16px;">
-            <h3><?= $edit_store ? 'Cập nhật cửa hàng #' . (int)$edit_store['store_id'] : 'Thêm cửa hàng mới' ?></h3>
-            <form method="post" action="admin-stores.php">
-                <input type="hidden" name="action" value="<?= $edit_store ? 'edit' : 'add' ?>">
-                <?php if ($edit_store): ?>
-                    <input type="hidden" name="store_id" value="<?= (int)$edit_store['store_id'] ?>">
-                <?php endif; ?>
+    <?php if ($msg_ok): ?><div class="alert alert-success"><?= htmlspecialchars($msg_ok) ?></div><?php endif; ?>
+    <?php if ($msg_err): ?><div class="alert alert-error"><?= htmlspecialchars($msg_err) ?></div><?php endif; ?>
 
-                <label for="store_name">Tên cửa hàng (*):</label>
-                <input type="text" id="store_name" name="store_name" value="<?= htmlspecialchars($edit_store['store_name'] ?? '') ?>" placeholder="VD: Cửa hàng 3 - Doof Food Cầu Đất" required>
+    <section class="admin-card">
+        <div class="admin-card-header">
+            <h3><i class="fa-solid fa-circle-plus"></i> <?= $edit_store ? 'Cập nhật cửa hàng #' . (int)$edit_store['store_id'] : 'Thêm cửa hàng mới' ?></h3>
+        </div>
+        <form method="post" action="admin-stores.php" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;">
+            <input type="hidden" name="action" value="<?= $edit_store ? 'edit' : 'add' ?>">
+            <?php if ($edit_store): ?>
+                <input type="hidden" name="store_id" value="<?= (int)$edit_store['store_id'] ?>">
+            <?php endif; ?>
 
-                <label for="address">Địa chỉ (*):</label>
-                <input type="text" id="address" name="address" value="<?= htmlspecialchars($edit_store['address'] ?? '') ?>" placeholder="VD: 120 Cầu Đất, Ngô Quyền, Hải Phòng" required>
-
-                <label for="open_hours">Giờ mở cửa (*):</label>
-                <input type="text" id="open_hours" name="open_hours" value="<?= htmlspecialchars($edit_store['open_hours'] ?? '08:00 - 22:00') ?>" required>
-
-                <label for="phone">Số điện thoại / Hotline (*):</label>
-                <input type="text" id="phone" name="phone" value="<?= htmlspecialchars($edit_store['phone'] ?? '') ?>" placeholder="VD: 0987654321" required>
-
-                <label for="email">Gmail liên hệ (tùy chọn):</label>
-                <input type="email" id="email" name="email" value="<?= htmlspecialchars($edit_store['email'] ?? '') ?>" placeholder="cuahang@gmail.com">
-
-                <label for="status">Trạng thái hoạt động:</label>
-                <select id="status" name="status">
+            <div>
+                <label for="store_name" style="font-weight:600;display:block;margin-bottom:4px;">Tên cửa hàng (*):</label>
+                <input type="text" id="store_name" name="store_name" style="width:100%;" value="<?= htmlspecialchars($edit_store['store_name'] ?? '') ?>" placeholder="VD: Cửa hàng 3 - Cầu Đất" required>
+            </div>
+            <div>
+                <label for="address" style="font-weight:600;display:block;margin-bottom:4px;">Địa chỉ (*):</label>
+                <input type="text" id="address" name="address" style="width:100%;" value="<?= htmlspecialchars($edit_store['address'] ?? '') ?>" placeholder="VD: 120 Cầu Đất, Hải Phòng" required>
+            </div>
+            <div>
+                <label for="open_hours" style="font-weight:600;display:block;margin-bottom:4px;">Giờ mở cửa (*):</label>
+                <input type="text" id="open_hours" name="open_hours" style="width:100%;" value="<?= htmlspecialchars($edit_store['open_hours'] ?? '08:00 - 22:00') ?>" required>
+            </div>
+            <div>
+                <label for="phone" style="font-weight:600;display:block;margin-bottom:4px;">Số điện thoại / Hotline (*):</label>
+                <input type="text" id="phone" name="phone" style="width:100%;" value="<?= htmlspecialchars($edit_store['phone'] ?? '') ?>" placeholder="VD: 0987654321" required>
+            </div>
+            <div>
+                <label for="email" style="font-weight:600;display:block;margin-bottom:4px;">Gmail liên hệ (tùy chọn):</label>
+                <input type="email" id="email" name="email" style="width:100%;" value="<?= htmlspecialchars($edit_store['email'] ?? '') ?>" placeholder="cuahang@gmail.com">
+            </div>
+            <div>
+                <label for="status" style="font-weight:600;display:block;margin-bottom:4px;">Trạng thái:</label>
+                <select id="status" name="status" style="width:100%;">
                     <option value="active" <?= ($edit_store['status'] ?? 'active') === 'active' ? 'selected' : '' ?>>Đang hoạt động</option>
                     <option value="inactive" <?= ($edit_store['status'] ?? '') === 'inactive' ? 'selected' : '' ?>>Tạm ngưng</option>
                 </select>
+            </div>
 
-                <div style="display:flex;gap:10px;margin-top:12px;">
-                    <button type="submit"><?= $edit_store ? 'Lưu thay đổi' : 'Thêm cửa hàng' ?></button>
-                    <?php if ($edit_store): ?>
-                        <a href="admin-stores.php" class="btn-back" style="padding:10px 16px;text-decoration:none;">Hủy sửa</a>
-                    <?php endif; ?>
-                </div>
-            </form>
-        </section>
+            <div style="grid-column:1 / -1;display:flex;gap:10px;margin-top:4px;">
+                <button type="submit"><?= $edit_store ? 'Lưu thay đổi' : 'Thêm cửa hàng' ?></button>
+                <?php if ($edit_store): ?>
+                    <a href="admin-stores.php" class="btn-back">Hủy sửa</a>
+                <?php endif; ?>
+            </div>
+        </form>
+    </section>
 
-        <div class="table-responsive" style="margin-top:24px;">
-            <h3>Danh sách tất cả cửa hàng (<?= count($stores) ?>)</h3>
-            <table>
+    <section class="admin-card">
+        <div class="admin-card-header">
+            <h3><i class="fa-solid fa-list"></i> Danh sách chi nhánh cửa hàng (<?= count($stores) ?>)</h3>
+        </div>
+        <div class="table-responsive">
+            <table class="admin-table">
                 <thead>
                     <tr>
                         <th>ID</th>
@@ -141,7 +161,7 @@ ob_start();
                 <tbody>
                     <?php foreach ($stores as $st): ?>
                         <tr>
-                            <td>#<?= (int)$st['store_id'] ?></td>
+                            <td><strong>#<?= (int)$st['store_id'] ?></strong></td>
                             <td><strong><?= htmlspecialchars($st['store_name']) ?></strong></td>
                             <td><?= htmlspecialchars($st['address']) ?></td>
                             <td><?= htmlspecialchars($st['open_hours']) ?></td>
@@ -156,11 +176,11 @@ ob_start();
                             </td>
                             <td>
                                 <div style="display:flex;gap:6px;">
-                                    <a href="admin-stores.php?edit_id=<?= (int)$st['store_id'] ?>" class="btn-edit" style="padding:6px 10px;text-decoration:none;border-radius:5px;">Sửa</a>
+                                    <a href="admin-stores.php?edit_id=<?= (int)$st['store_id'] ?>" class="btn-edit-sm"><i class="fa-solid fa-pen"></i> Sửa</a>
                                     <form method="post" action="admin-stores.php" style="margin:0;">
                                         <input type="hidden" name="action" value="delete">
                                         <input type="hidden" name="store_id" value="<?= (int)$st['store_id'] ?>">
-                                        <button type="submit" onclick="return confirm('Xác nhận xóa cửa hàng này?');" style="background:#dc2626;color:#fff;border:none;padding:6px 10px;border-radius:5px;cursor:pointer;">Xóa</button>
+                                        <button type="submit" class="btn-danger-sm" onclick="return confirm('Xác nhận xóa cửa hàng này?');"><i class="fa-solid fa-trash"></i> Xóa</button>
                                     </form>
                                 </div>
                             </td>
@@ -169,7 +189,7 @@ ob_start();
                 </tbody>
             </table>
         </div>
-    </div>
+    </section>
 </main>
 <?php
 $content = ob_get_clean();

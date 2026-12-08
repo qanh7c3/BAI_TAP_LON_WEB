@@ -70,74 +70,96 @@ disconnect_db();
 
 ob_start();
 ?>
-<main>
-    <div class="container">
-        <?php include 'includes/admin_nav.php'; ?>
+<main class="admin-shell">
+    <section class="admin-banner">
+        <div>
+            <h1><i class="fa-solid fa-users-gear"></i> Quản lý Tài khoản Người dùng</h1>
+            <p>Phân quyền Admin/Khách hàng, chỉnh hạng thành viên, khóa/mở khóa tài khoản và đặt lại mật khẩu.</p>
+        </div>
+        <div class="admin-banner-actions">
+            <a href="admin-requests.php" class="btn-white-outline"><i class="fa-solid fa-key"></i> Yêu cầu đổi MK</a>
+        </div>
+    </section>
 
-        <h2>Quản lý Tài khoản Người dùng (Admin)</h2>
-        <?php if ($msg_ok): ?><div class="alert alert-success"><?= htmlspecialchars($msg_ok) ?></div><?php endif; ?>
-        <?php if ($msg_err): ?><div class="alert alert-error"><?= htmlspecialchars($msg_err) ?></div><?php endif; ?>
+    <?php include 'includes/admin_nav.php'; ?>
 
-        <?php if ($edit_user): ?>
-            <section class="booking-section" style="margin-bottom:24px;">
-                <h3>Chỉnh sửa tài khoản: <?= htmlspecialchars($edit_user['username']) ?> (#<?= (int)$edit_user['user_id'] ?>)</h3>
-                <form method="post" action="admin-users.php">
-                    <input type="hidden" name="action" value="update_user">
-                    <input type="hidden" name="user_id" value="<?= (int)$edit_user['user_id'] ?>">
+    <?php if ($msg_ok): ?><div class="alert alert-success"><?= htmlspecialchars($msg_ok) ?></div><?php endif; ?>
+    <?php if ($msg_err): ?><div class="alert alert-error"><?= htmlspecialchars($msg_err) ?></div><?php endif; ?>
 
-                    <label>Họ và tên (*):</label>
-                    <input type="text" name="fullname" value="<?= htmlspecialchars($edit_user['fullname']) ?>" required>
+    <?php if ($edit_user): ?>
+        <section class="admin-card">
+            <div class="admin-card-header">
+                <h3><i class="fa-solid fa-user-pen"></i> Chỉnh sửa tài khoản: <?= htmlspecialchars($edit_user['username']) ?> (#<?= (int)$edit_user['user_id'] ?>)</h3>
+                <a href="admin-users.php" class="btn-outline-sm">Đóng</a>
+            </div>
+            <form method="post" action="admin-users.php" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;">
+                <input type="hidden" name="action" value="update_user">
+                <input type="hidden" name="user_id" value="<?= (int)$edit_user['user_id'] ?>">
 
-                    <label>Số điện thoại:</label>
-                    <input type="text" name="phone" value="<?= htmlspecialchars($edit_user['phone']) ?>" placeholder="0987654321">
-
-                    <label>Gmail:</label>
-                    <input type="email" name="email" value="<?= htmlspecialchars($edit_user['email']) ?>" placeholder="tenban@gmail.com">
-
-                    <label>Hạng thành viên:</label>
-                    <select name="member_rank">
+                <div>
+                    <label style="font-weight:600;display:block;margin-bottom:4px;">Họ và tên (*):</label>
+                    <input type="text" name="fullname" style="width:100%;" value="<?= htmlspecialchars($edit_user['fullname']) ?>" required>
+                </div>
+                <div>
+                    <label style="font-weight:600;display:block;margin-bottom:4px;">Số điện thoại:</label>
+                    <input type="text" name="phone" style="width:100%;" value="<?= htmlspecialchars($edit_user['phone']) ?>" placeholder="0987654321">
+                </div>
+                <div>
+                    <label style="font-weight:600;display:block;margin-bottom:4px;">Gmail:</label>
+                    <input type="email" name="email" style="width:100%;" value="<?= htmlspecialchars($edit_user['email']) ?>" placeholder="tenban@gmail.com">
+                </div>
+                <div>
+                    <label style="font-weight:600;display:block;margin-bottom:4px;">Hạng thành viên:</label>
+                    <select name="member_rank" style="width:100%;">
                         <?php foreach ($ranks as $r): ?>
                             <option value="<?= htmlspecialchars($r) ?>" <?= ($edit_user['member_rank'] ?: 'Không hạng') === $r ? 'selected' : '' ?>><?= htmlspecialchars($r) ?></option>
                         <?php endforeach; ?>
                     </select>
-
-                    <label>Vai trò:</label>
-                    <select name="role">
+                </div>
+                <div>
+                    <label style="font-weight:600;display:block;margin-bottom:4px;">Vai trò:</label>
+                    <select name="role" style="width:100%;">
                         <option value="user" <?= $edit_user['role'] !== 'admin' ? 'selected' : '' ?>>Khách hàng (user)</option>
                         <option value="admin" <?= $edit_user['role'] === 'admin' ? 'selected' : '' ?>>Quản trị viên (admin)</option>
                     </select>
-
-                    <label>Trạng thái:</label>
-                    <select name="status">
+                </div>
+                <div>
+                    <label style="font-weight:600;display:block;margin-bottom:4px;">Trạng thái:</label>
+                    <select name="status" style="width:100%;">
                         <option value="active" <?= ($edit_user['status'] ?? 'active') === 'active' ? 'selected' : '' ?>>Đang hoạt động (active)</option>
                         <option value="locked" <?= ($edit_user['status'] ?? '') === 'locked' ? 'selected' : '' ?>>Đã khóa (locked)</option>
                     </select>
+                </div>
+                <div style="grid-column:1 / -1;display:flex;gap:10px;">
+                    <button type="submit">Lưu thay đổi</button>
+                    <a href="admin-users.php" class="btn-back">Hủy</a>
+                </div>
+            </form>
 
-                    <div style="display:flex;gap:10px;margin-top:12px;">
-                        <button type="submit">Lưu thay đổi</button>
-                        <a href="admin-users.php" class="btn-back" style="padding:10px 16px;text-decoration:none;">Hủy</a>
-                    </div>
-                </form>
+            <hr style="margin:18px 0;">
+            <h4 style="margin-bottom:8px;">Đặt lại mật khẩu trực tiếp (Admin)</h4>
+            <form method="post" action="admin-users.php" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+                <input type="hidden" name="action" value="reset_password">
+                <input type="hidden" name="user_id" value="<?= (int)$edit_user['user_id'] ?>">
+                <input type="password" name="new_password" placeholder="Mật khẩu mạnh mới (>=8 ký tự, HOA, thường, số, @)" style="flex:1;min-width:250px;" required>
+                <button type="submit">Đổi mật khẩu ngay</button>
+            </form>
+        </section>
+    <?php endif; ?>
 
-                <hr style="margin:20px 0;">
-                <h4>Đặt lại mật khẩu trực tiếp (Admin)</h4>
-                <form method="post" action="admin-users.php" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
-                    <input type="hidden" name="action" value="reset_password">
-                    <input type="hidden" name="user_id" value="<?= (int)$edit_user['user_id'] ?>">
-                    <input type="password" name="new_password" placeholder="Mật khẩu mạnh mới (>=8 ký tự, HOA, thường, số, @)" style="flex:1;min-width:250px;margin:0;" required>
-                    <button type="submit">Đổi mật khẩu ngay</button>
-                </form>
-            </section>
-        <?php endif; ?>
+    <section class="admin-card">
+        <div class="admin-card-header">
+            <h3><i class="fa-solid fa-users"></i> Danh sách tài khoản (<?= count($users) ?>)</h3>
+        </div>
 
-        <form method="get" action="admin-users.php" style="display:flex;gap:10px;margin:14px 0;flex-wrap:wrap;">
-            <input type="text" name="q" value="<?= htmlspecialchars($q) ?>" placeholder="Tìm username, họ tên, SĐT, Gmail..." style="max-width:300px;margin:0;">
-            <button type="submit">Tìm kiếm</button>
-            <?php if ($q !== ''): ?><a href="admin-users.php" class="btn-back" style="padding:8px 14px;text-decoration:none;">Xóa lọc</a><?php endif; ?>
+        <form method="get" action="admin-users.php" class="admin-filter-bar">
+            <input type="text" name="q" value="<?= htmlspecialchars($q) ?>" placeholder="Tìm username, họ tên, SĐT, Gmail...">
+            <button type="submit" class="btn-primary-sm" style="padding:9px 16px;">Tìm kiếm</button>
+            <?php if ($q !== ''): ?><a href="admin-users.php" class="btn-outline-sm" style="padding:9px 14px;">Xóa lọc</a><?php endif; ?>
         </form>
 
         <div class="table-responsive">
-            <table>
+            <table class="admin-table">
                 <thead>
                     <tr>
                         <th>ID</th>
@@ -153,7 +175,7 @@ ob_start();
                 <tbody>
                     <?php foreach ($users as $u): ?>
                         <tr>
-                            <td>#<?= (int)$u['user_id'] ?></td>
+                            <td><strong>#<?= (int)$u['user_id'] ?></strong></td>
                             <td><strong><?= htmlspecialchars($u['username']) ?></strong></td>
                             <td><?= htmlspecialchars($u['fullname']) ?></td>
                             <td>
@@ -173,12 +195,12 @@ ob_start();
                             </td>
                             <td>
                                 <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                                    <a href="admin-users.php?edit_id=<?= (int)$u['user_id'] ?>" class="btn-edit" style="padding:6px 10px;text-decoration:none;border-radius:5px;">Sửa</a>
+                                    <a href="admin-users.php?edit_id=<?= (int)$u['user_id'] ?>" class="btn-edit-sm"><i class="fa-solid fa-pen"></i> Sửa</a>
                                     <?php if ((int)$u['user_id'] !== (int)$_SESSION['user']['user_id']): ?>
                                         <form method="post" action="admin-users.php" style="margin:0;">
                                             <input type="hidden" name="action" value="delete_user">
                                             <input type="hidden" name="user_id" value="<?= (int)$u['user_id'] ?>">
-                                            <button type="submit" onclick="return confirm('Xóa tài khoản này?');" style="background:#dc2626;color:#fff;border:none;padding:6px 10px;border-radius:5px;cursor:pointer;">Xóa</button>
+                                            <button type="submit" class="btn-danger-sm" onclick="return confirm('Xóa tài khoản này?');"><i class="fa-solid fa-trash"></i> Xóa</button>
                                         </form>
                                     <?php endif; ?>
                                 </div>
@@ -188,7 +210,7 @@ ob_start();
                 </tbody>
             </table>
         </div>
-    </div>
+    </section>
 </main>
 <?php
 $content = ob_get_clean();

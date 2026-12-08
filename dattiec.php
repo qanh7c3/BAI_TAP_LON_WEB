@@ -4,16 +4,28 @@ require_once 'includes/orders.php';
 require_once 'includes/validators.php';
 
 $page_title = 'Trang đặt tiệc - Doof Food';
+if (is_logged_in()) {
+    refresh_session_user();
+}
+if (!isset($_SESSION['recent_catering_codes'])) {
+    $_SESSION['recent_catering_codes'] = [];
+}
+
+$service_prices = get_catering_service_prices();
+$service_labels = get_catering_service_labels();
 $errors = [];
 $message = '';
+$created_code = '';
 $data = [
     'fullname' => isset($_SESSION['user']) ? $_SESSION['user']['fullname'] : '',
     'phone' => isset($_SESSION['user']) ? $_SESSION['user']['phone'] : '',
-    'service' => '',
-    'meal_quantity' => 10,
-    'date' => '',
+    'service' => 'sinh-nhat',
+    'meal_quantity' => 20,
+    'date' => date('Y-m-d', strtotime('+3 days')),
     'location' => '',
-    'note' => ''
+    'note' => '',
+    'deposit_method' => 'Chuyển khoản QR',
+    'verify_code' => ''
 ];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -29,6 +41,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $data['date'] = $d_check['value'];
     $data['location'] = normalize_whitespace($_POST['location'] ?? '');
     $data['note'] = normalize_whitespace($_POST['note'] ?? '');
+    $data['deposit_method'] = ($_POST['deposit_method'] ?? 'Chuyển khoản QR') === 'Tiền mặt' ? 'Tiền mặt' : 'Chuyển khoản QR';
+    $data['verify_code'] = trim((string)($_POST['payment_verify_code'] ?? ''));
 
     if (!$n_check['valid']) {
         $errors['fullname'] = $n_check['error'];
@@ -36,8 +50,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!$p_check['valid']) {
         $errors['phone'] = $p_check['error'];
     }
-    $allowed_services = ['sinh-nhat', 'su-kien', 'van-phong'];
-    if (!in_array($data['service'], $allowed_services, true)) {
+    if (!array_key_exists($data['service'], $service_prices)) {
         $errors['service'] = 'Vui lòng chọn loại dịch vụ hợp lệ.';
     }
     if (!$q_check['valid']) {
@@ -51,28 +64,89 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if (empty($errors)) {
-        if (add_catering($data['fullname'], $data['phone'], $data['service'], $data['meal_quantity'], $data['date'], $data['location'], $data['note'])) {
-            $message = 'Gửi yêu cầu đặt tiệc thành công! Chúng tôi sẽ sớm liên hệ với bạn.';
-            $data = ['fullname' => '', 'phone' => '', 'service' => '', 'meal_quantity' => 10, 'date' => '', 'location' => '', 'note' => ''];
+        $pricing = calculate_catering_pricing($data['service'], $data['meal_quantity']);
+        $uid = isset($_SESSION['user']) ? (int)$_SESSION['user']['user_id'] : null;
+        $pref_id = (int)($_SESSION['pending_payment_req']['catering_deposit'] ?? 0);
+        $verify_err = '';
+        $verified = verify_and_consume_payment_code(
+            'catering_deposit',
+            $data['verify_code'],
+            $pricing['deposit_amount'],
+            '',
+            $pref_id,
+            null,
+            null,
+            $uid,
+            '',
+            $verify_err
+        );
+
+        if (!$verified) {
+            $errors['verify_code'] = $verify_err;
         } else {
-            $errors['db'] = 'Có lỗi xảy ra, vui lòng thử lại.';
+            $new_catering_id = null;
+            $c_code = add_catering(
+                $data['fullname'],
+                $data['phone'],
+                $data['service'],
+                $data['meal_quantity'],
+                $data['date'],
+                $data['location'],
+                $data['note'],
+                $uid,
+                $data['deposit_method'],
+                $new_catering_id
+            );
+            if ($c_code) {
+                global $conn;
+                connect_db();
+                $upd = mysqli_prepare($conn, 'UPDATE tb_qr_requests SET catering_id = ?, reference_code = ? WHERE request_id = ?');
+                if ($upd) {
+                    $req_id_int = (int)$verified['request_id'];
+                    mysqli_stmt_bind_param($upd, 'isi', $new_catering_id, $c_code, $req_id_int);
+                    mysqli_stmt_execute($upd);
+                    mysqli_stmt_close($upd);
+                }
+                $_SESSION['recent_catering_codes'][] = $c_code;
+                unset($_SESSION['pending_payment_req']['catering_deposit']);
+                $created_code = $c_code;
+                $message = 'Xác thực đặt cọc (' . number_format($pricing['deposit_amount'], 0, ',', '.') . 'đ) & Đặt tiệc thành công! Mã đơn tiệc: ' . $c_code;
+                $data['location'] = '';
+                $data['note'] = '';
+                $data['verify_code'] = '';
+            } else {
+                $errors['db'] = 'Có lỗi xảy ra khi lưu yêu cầu đặt tiệc.';
+            }
         }
-        disconnect_db();
     }
 }
+
+$my_caterings = [];
+if (is_logged_in()) {
+    $my_caterings = get_caterings_by_user((int)$_SESSION['user']['user_id']);
+} elseif (!empty($_SESSION['recent_catering_codes'])) {
+    $my_caterings = get_caterings_by_codes($_SESSION['recent_catering_codes']);
+}
+disconnect_db();
+
+$init_pricing = calculate_catering_pricing($data['service'] ?: 'sinh-nhat', max(10, (int)$data['meal_quantity']));
 
 ob_start();
 ?>
 <main>
     <section class="booking-section">
-        <h2>Đặt tiệc & Suất ăn văn phòng</h2>
-        <p>
+        <h2>Đặt tiệc & Suất ăn văn phòng (Đặt cọc 30%)</h2>
+        <p style="margin-bottom:12px;">
             Đặt món đặc sản Hải Phòng cho tiệc gia đình, sinh nhật, sự kiện hoặc bữa ăn văn phòng.<br>
-            <b>Vui lòng điền thông tin đã chuẩn hóa để gửi yêu cầu (từ 10 đến 5.000 suất).</b>
+            <b>Đơn giá tham khảo:</b> Sinh nhật 150.000đ/suất • Sự kiện/Hội nghị 180.000đ/suất • Văn phòng 80.000đ/suất.<br>
+            <b>Quy định đặt cọc:</b> Yêu cầu thanh toán trước <strong>30% giá trị dự kiến</strong> (tối thiểu 300.000đ) và xác thực mã 6 số từ Admin.
         </p>
 
         <?php if ($message): ?>
-            <div class="alert alert-success"><?= htmlspecialchars($message) ?></div>
+            <div class="alert alert-success">
+                <?= htmlspecialchars($message) ?> —
+                <a href="donhang.php?order_code=<?= urlencode($created_code) ?>"><strong>Theo dõi đơn đặt tiệc</strong></a>
+            </div>
         <?php endif; ?>
         <?php if (!empty($errors['db'])): ?>
             <div class="alert alert-error"><?= htmlspecialchars($errors['db']) ?></div>
@@ -80,53 +154,165 @@ ob_start();
 
         <form action="dattiec.php" method="post">
             <label for="fullname">Họ và tên:</label>
-            <input type="text" id="fullname" name="fullname" value="<?= htmlspecialchars($data['fullname']) ?>" placeholder="Nhập họ và tên">
-            <?php if (!empty($errors['fullname'])): ?>
-                <span style="color:red"><?= htmlspecialchars($errors['fullname']) ?></span>
-            <?php endif; ?>
+            <input type="text" id="fullname" name="fullname" value="<?= htmlspecialchars($data['fullname']) ?>" placeholder="Nhập họ và tên" required>
+            <?php if (!empty($errors['fullname'])): ?><span style="color:red"><?= htmlspecialchars($errors['fullname']) ?></span><?php endif; ?>
 
             <label for="phone">Số điện thoại (chuẩn VN 10 số):</label>
-            <input type="text" id="phone" name="phone" value="<?= htmlspecialchars($data['phone']) ?>" placeholder="VD: 0987654321">
-            <?php if (!empty($errors['phone'])): ?>
-                <span style="color:red"><?= htmlspecialchars($errors['phone']) ?></span>
-            <?php endif; ?>
+            <input type="text" id="phone" name="phone" value="<?= htmlspecialchars($data['phone']) ?>" placeholder="VD: 0987654321" required>
+            <?php if (!empty($errors['phone'])): ?><span style="color:red"><?= htmlspecialchars($errors['phone']) ?></span><?php endif; ?>
 
             <label for="service">Chọn loại dịch vụ:</label>
-            <select id="service" name="service">
-                <option value="">-- Chọn dịch vụ --</option>
-                <option value="sinh-nhat" <?= $data['service'] === 'sinh-nhat' ? 'selected' : '' ?>>Sinh nhật</option>
-                <option value="su-kien" <?= $data['service'] === 'su-kien' ? 'selected' : '' ?>>Sự kiện, hội nghị</option>
-                <option value="van-phong" <?= $data['service'] === 'van-phong' ? 'selected' : '' ?>>Suất ăn văn phòng</option>
+            <select id="service" name="service" onchange="updateCateringCost()">
+                <option value="sinh-nhat" data-price="150000" <?= $data['service'] === 'sinh-nhat' ? 'selected' : '' ?>>Tiệc sinh nhật (150.000đ / suất)</option>
+                <option value="su-kien" data-price="180000" <?= $data['service'] === 'su-kien' ? 'selected' : '' ?>>Sự kiện, hội nghị (180.000đ / suất)</option>
+                <option value="van-phong" data-price="80000" <?= $data['service'] === 'van-phong' ? 'selected' : '' ?>>Suất ăn văn phòng (80.000đ / suất)</option>
             </select>
-            <?php if (!empty($errors['service'])): ?>
-                <span style="color:red"><?= htmlspecialchars($errors['service']) ?></span>
-            <?php endif; ?>
+            <?php if (!empty($errors['service'])): ?><span style="color:red"><?= htmlspecialchars($errors['service']) ?></span><?php endif; ?>
 
             <label for="meal-quanity">Số lượng suất ăn (từ 10 - 5000):</label>
-            <input type="number" id="meal-quanity" name="meal-quanity" min="10" max="5000" value="<?= (int)$data['meal_quantity'] ?>" placeholder="Nhập số suất ăn">
-            <?php if (!empty($errors['meal_quantity'])): ?>
-                <span style="color:red"><?= htmlspecialchars($errors['meal_quantity']) ?></span>
-            <?php endif; ?>
+            <input type="number" id="meal-quanity" name="meal-quanity" min="10" max="5000" value="<?= (int)$data['meal_quantity'] ?>" oninput="updateCateringCost()" required>
+            <?php if (!empty($errors['meal_quantity'])): ?><span style="color:red"><?= htmlspecialchars($errors['meal_quantity']) ?></span><?php endif; ?>
+
+            <div class="catering-price-summary">
+                <div class="price-row">
+                    <span>Đơn giá dịch vụ:</span>
+                    <strong id="cat-unit-price"><?= number_format($init_pricing['unit_price'], 0, ',', '.') ?>đ / suất</strong>
+                </div>
+                <div class="price-row">
+                    <span>Tổng chi phí dự kiến:</span>
+                    <strong id="cat-total-price"><?= number_format($init_pricing['estimated_total'], 0, ',', '.') ?>đ</strong>
+                </div>
+                <div class="price-row deposit">
+                    <span>Tiền đặt cọc bắt buộc (30%):</span>
+                    <span id="cat-deposit-price"><?= number_format($init_pricing['deposit_amount'], 0, ',', '.') ?>đ</span>
+                </div>
+            </div>
 
             <label for="date">Ngày cần phục vụ:</label>
-            <input type="date" id="date" name="date" min="<?= date('Y-m-d') ?>" value="<?= htmlspecialchars($data['date']) ?>">
-            <?php if (!empty($errors['date'])): ?>
-                <span style="color:red"><?= htmlspecialchars($errors['date']) ?></span>
-            <?php endif; ?>
+            <input type="date" id="date" name="date" min="<?= date('Y-m-d') ?>" value="<?= htmlspecialchars($data['date']) ?>" required>
+            <?php if (!empty($errors['date'])): ?><span style="color:red"><?= htmlspecialchars($errors['date']) ?></span><?php endif; ?>
 
             <label for="location">Địa điểm tổ chức:</label>
-            <input type="text" id="location" name="location" value="<?= htmlspecialchars($data['location']) ?>" placeholder="Nhập địa chỉ tổ chức">
-            <?php if (!empty($errors['location'])): ?>
-                <span style="color:red"><?= htmlspecialchars($errors['location']) ?></span>
-            <?php endif; ?>
+            <input type="text" id="location" name="location" value="<?= htmlspecialchars($data['location']) ?>" placeholder="Nhập địa chỉ tổ chức" required>
+            <?php if (!empty($errors['location'])): ?><span style="color:red"><?= htmlspecialchars($errors['location']) ?></span><?php endif; ?>
 
             <label for="note">Ghi chú thêm:</label>
             <textarea id="note" name="note" rows="3" placeholder="Yêu cầu món ăn, thời gian giao..."><?= htmlspecialchars($data['note']) ?></textarea>
 
-            <button type="submit">Gửi yêu cầu đặt tiệc</button>
+            <div class="payment-verify-card">
+                <h4><i class="fa-solid fa-money-check-dollar"></i> Thanh toán tiền đặt cọc (30%) & Xác thực Admin</h4>
+
+                <label for="deposit_method">Phương thức thanh toán đặt cọc:</label>
+                <select id="deposit_method" name="deposit_method" onchange="toggleCateringQR()">
+                    <option value="Chuyển khoản QR" <?= $data['deposit_method'] === 'Chuyển khoản QR' ? 'selected' : '' ?>>Chuyển khoản QR (VietQR Doof Food)</option>
+                    <option value="Tiền mặt" <?= $data['deposit_method'] === 'Tiền mặt' ? 'selected' : '' ?>>Đặt cọc tiền mặt trực tiếp tại quầy</option>
+                </select>
+
+                <div id="cat-qr-box" class="payment-qr-box" style="display:<?= $data['deposit_method'] === 'Chuyển khoản QR' ? 'block' : 'none' ?>;">
+                    <p style="margin:0;font-weight:600;">Quét mã QR đặt cọc: <strong id="cat-qr-amount" style="color:#ee4d2d;"><?= number_format($init_pricing['deposit_amount'], 0, ',', '.') ?>đ</strong></p>
+                    <img src="anh html/images/qr-thanhtoan.jpg" alt="QR đặt cọc tiệc Doof Food">
+                </div>
+
+                <div class="code-request-row">
+                    <button type="button" class="btn-send-code" onclick="requestCateringDepositCode()">
+                        <i class="fa-solid fa-paper-plane"></i> Gửi mã xác nhận đặt cọc tới Admin
+                    </button>
+                </div>
+                <div id="cat-code-status" class="code-status-msg"></div>
+
+                <div class="otp-input-wrap">
+                    <label for="cat_verify_code">Nhập mã xác nhận 6 số từ Admin:</label>
+                    <input type="text" id="cat_verify_code" name="payment_verify_code" class="otp-input" maxlength="6" pattern="\d{6}" value="<?= htmlspecialchars($data['verify_code']) ?>" placeholder="••••••" required>
+                </div>
+                <?php if (!empty($errors['verify_code'])): ?>
+                    <span style="color:#dc2626;font-size:13px;font-weight:600;display:block;margin-top:6px;"><?= htmlspecialchars($errors['verify_code']) ?></span>
+                <?php endif; ?>
+            </div>
+
+            <button type="submit">Xác nhận đặt cọc & Gửi đơn tiệc</button>
         </form>
     </section>
+
+    <div class="container" style="margin-top:24px;margin-bottom:32px;">
+        <div class="order-column-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+                <h3 style="margin:0;border:none;padding:0;"><i class="fa-solid fa-champagne-glasses"></i> Theo dõi Đơn đặt tiệc của bạn (<?= count($my_caterings) ?>)</h3>
+                <a href="donhang.php" class="continue-shopping">Trang Theo dõi tổng hợp</a>
+            </div>
+            <hr style="margin:12px 0;">
+            <?php if (empty($my_caterings)): ?>
+                <p style="color:#64748b;">Bạn chưa có đơn đặt tiệc nào trong tài khoản/phiên làm việc này.</p>
+            <?php else: ?>
+                <div class="orders-split-grid" style="margin-top:10px;">
+                    <?php foreach ($my_caterings as $mc): ?>
+                        <div class="order-card">
+                            <div class="order-card-head">
+                                <strong>#<?= htmlspecialchars($mc['catering_code'] ?: ('TC' . str_pad((string)$mc['catering_id'], 6, '0', STR_PAD_LEFT))) ?></strong>
+                                <span class="badge <?= get_catering_badge_class($mc['catering_status']) ?>"><?= htmlspecialchars($mc['catering_status']) ?></span>
+                            </div>
+                            <p><strong>Dịch vụ:</strong> <?= htmlspecialchars($service_labels[$mc['service_type']] ?? $mc['service_type']) ?> (<?= (int)$mc['meal_quantity'] ?> suất)</p>
+                            <p><strong>Ngày phục vụ:</strong> <?= htmlspecialchars($mc['serve_date']) ?></p>
+                            <p><strong>Địa điểm:</strong> <?= htmlspecialchars($mc['location']) ?></p>
+                            <p><strong>Tổng dự kiến:</strong> <?= number_format((int)$mc['estimated_total'], 0, ',', '.') ?>đ | <strong>Đã cọc:</strong> <span style="color:#16a34a;font-weight:700;"><?= number_format((int)$mc['deposit_amount'], 0, ',', '.') ?>đ</span> (<?= htmlspecialchars($mc['payment_method']) ?>)</p>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        </div>
+    </div>
 </main>
+
+<script>
+function updateCateringCost() {
+    var sel = document.getElementById('service');
+    var opt = sel.options[sel.selectedIndex];
+    var unitPrice = parseInt(opt.getAttribute('data-price') || '120000', 10);
+    var qty = parseInt(document.getElementById('meal-quanity').value || '10', 10);
+    if (isNaN(qty) || qty < 1) qty = 1;
+    var total = unitPrice * qty;
+    var deposit = Math.max(300000, Math.round(total * 0.30));
+
+    document.getElementById('cat-unit-price').innerText = unitPrice.toLocaleString('vi-VN') + 'đ / suất';
+    document.getElementById('cat-total-price').innerText = total.toLocaleString('vi-VN') + 'đ';
+    document.getElementById('cat-deposit-price').innerText = deposit.toLocaleString('vi-VN') + 'đ';
+    document.getElementById('cat-qr-amount').innerText = deposit.toLocaleString('vi-VN') + 'đ';
+}
+
+function toggleCateringQR() {
+    var m = document.getElementById('deposit_method').value;
+    document.getElementById('cat-qr-box').style.display = (m === 'Chuyển khoản QR') ? 'block' : 'none';
+}
+
+function requestCateringDepositCode() {
+    var st = document.getElementById('cat-code-status');
+    var fd = new FormData();
+    fd.append('request_type', 'catering_deposit');
+    fd.append('service_type', document.getElementById('service').value);
+    fd.append('meal_quantity', document.getElementById('meal-quanity').value);
+    fd.append('payment_method', document.getElementById('deposit_method').value);
+    fd.append('customer_name', document.getElementById('fullname').value || 'Khách đặt tiệc');
+    fd.append('customer_phone', document.getElementById('phone').value || '');
+
+    fetch('api-payment-code.php', { method: 'POST', body: fd })
+        .then(function(r) { return r.json(); })
+        .then(function(res) {
+            if (res.ok) {
+                st.className = 'code-status-msg ok';
+                st.innerText = res.message;
+            } else {
+                st.className = 'code-status-msg err';
+                st.innerText = res.error || 'Không thể gửi mã đặt cọc.';
+            }
+        })
+        .catch(function() {
+            st.className = 'code-status-msg err';
+            st.innerText = 'Lỗi kết nối khi gửi mã.';
+        });
+}
+
+updateCateringCost();
+toggleCateringQR();
+</script>
 <?php
 $content = ob_get_clean();
 include 'layouts/main.php';

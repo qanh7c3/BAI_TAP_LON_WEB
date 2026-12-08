@@ -5,6 +5,7 @@ require_once 'includes/orders.php';
 $page_title = 'Website đặt đồ ăn - Doof Food';
 $order_code = trim($_GET['order_code'] ?? '');
 $found_order = array();
+$found_catering = array();
 $order_items = array();
 $order_error = '';
 
@@ -13,7 +14,10 @@ if ($order_code !== '') {
     if (!empty($found_order)) {
         $order_items = get_order_items($found_order['order_id']);
     } else {
-        $order_error = 'Không tìm thấy đơn hàng với mã: ' . $order_code;
+        $found_catering = get_catering_by_code($order_code);
+        if (empty($found_catering)) {
+            $order_error = 'Không tìm thấy đơn đồ ăn hoặc đơn đặt tiệc với mã: ' . $order_code;
+        }
     }
     disconnect_db();
 }
@@ -54,12 +58,12 @@ ob_start();
         <h3>Theo dõi đơn hàng</h3>
         <p>Kiểm tra trạng thái đơn hàng và tình trạng giao hàng bằng cách nhập mã đơn hàng của bạn.</p>
         <form method="get" action="index.php">
-            <label for="order-code">Mã đơn hàng</label>
-            <input type="text" id="order-code" name="order_code" placeholder="Nhập mã đơn hàng" value="<?= htmlspecialchars($order_code) ?>">
+            <label for="order-code">Mã đơn hàng / Đặt tiệc</label>
+            <input type="text" id="order-code" name="order_code" placeholder="Nhập mã đơn (VD: DF... hoặc TC...)" value="<?= htmlspecialchars($order_code) ?>">
             <button type="submit">Tra cứu đơn hàng</button>
         </form>
         <p style="margin-top:10px;">
-            <a href="donhang.php" class="btn-catering" style="display:inline-block;">Xem danh sách Đơn hàng đã đặt & đang giao</a>
+            <a href="donhang.php" class="btn-catering" style="display:inline-block;">Xem Đơn hàng đã đặt, đang giao & Đặt tiệc</a>
         </p>
 
         <?php if ($order_error): ?>
@@ -86,6 +90,17 @@ ob_start();
                         <?php endforeach; ?>
                     </ul>
                 <?php endif; ?>
+            </div>
+        <?php endif; ?>
+
+        <?php if (!empty($found_catering)): ?>
+            <div style="margin-top:15px; padding:12px; background:#fff; border:1px solid #ddd; border-radius:8px;">
+                <p><strong>Mã đơn đặt tiệc:</strong> <?= htmlspecialchars($found_catering['catering_code']) ?></p>
+                <p><strong>Khách đặt:</strong> <?= htmlspecialchars($found_catering['fullname']) ?> - <?= htmlspecialchars($found_catering['phone']) ?></p>
+                <p><strong>Số suất:</strong> <?= (int)$found_catering['meal_quantity'] ?> suất | <strong>Ngày phục vụ:</strong> <?= htmlspecialchars($found_catering['serve_date']) ?></p>
+                <p><strong>Địa điểm:</strong> <?= htmlspecialchars($found_catering['location']) ?></p>
+                <p><strong>Trạng thái:</strong> <span class="badge <?= get_catering_badge_class($found_catering['catering_status']) ?>"><?= htmlspecialchars($found_catering['catering_status']) ?></span></p>
+                <p><strong>Tổng dự kiến:</strong> <?= number_format((int)$found_catering['estimated_total'], 0, ',', '.') ?>đ | <strong>Đã đặt cọc:</strong> <?= number_format((int)$found_catering['deposit_amount'], 0, ',', '.') ?>đ (<?= htmlspecialchars($found_catering['payment_method']) ?>)</p>
             </div>
         <?php endif; ?>
     </div>

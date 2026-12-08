@@ -53,10 +53,17 @@ CREATE TABLE IF NOT EXISTS tb_order_items (
 
 CREATE TABLE IF NOT EXISTS tb_catering (
     catering_id INT AUTO_INCREMENT PRIMARY KEY,
+    catering_code VARCHAR(30) DEFAULT '',
+    user_id INT NULL,
     fullname VARCHAR(100) NOT NULL,
     phone VARCHAR(20) NOT NULL,
     service_type VARCHAR(50) NOT NULL,
     meal_quantity INT NOT NULL DEFAULT 1,
+    unit_price INT NOT NULL DEFAULT 120000,
+    estimated_total INT NOT NULL DEFAULT 0,
+    deposit_amount INT NOT NULL DEFAULT 0,
+    payment_method VARCHAR(30) NOT NULL DEFAULT 'Chuyển khoản QR',
+    catering_status VARCHAR(50) NOT NULL DEFAULT 'Đã đặt cọc',
     serve_date DATE NOT NULL,
     location VARCHAR(255) DEFAULT '',
     note TEXT,
@@ -77,9 +84,12 @@ CREATE TABLE IF NOT EXISTS tb_stores (
 CREATE TABLE IF NOT EXISTS tb_qr_requests (
     request_id INT AUTO_INCREMENT PRIMARY KEY,
     token VARCHAR(64) NOT NULL UNIQUE,
+    verify_code VARCHAR(12) NOT NULL DEFAULT '',
     request_type VARCHAR(30) NOT NULL,
+    payment_method VARCHAR(30) NOT NULL DEFAULT 'Chuyển khoản QR',
     user_id INT NULL,
     order_id INT NULL,
+    catering_id INT NULL,
     reference_code VARCHAR(50) DEFAULT '',
     customer_name VARCHAR(100) NOT NULL,
     customer_phone VARCHAR(20) DEFAULT '',
@@ -89,6 +99,7 @@ CREATE TABLE IF NOT EXISTS tb_qr_requests (
     status VARCHAR(20) NOT NULL DEFAULT 'pending',
     admin_note VARCHAR(255) DEFAULT '',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    expires_at DATETIME NULL,
     processed_at TIMESTAMP NULL
 );
 

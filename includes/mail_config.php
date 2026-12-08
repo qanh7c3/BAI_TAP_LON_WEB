@@ -1,8 +1,12 @@
 <?php
 /**
  * Cấu hình gửi email thông báo tới Admin Doof Food.
- * Để gửi email thật qua Gmail SMTP, đặt SMTP_ENABLED = true và điền Mật khẩu ứng dụng (App Password) 16 ký tự vào SMTP_PASS.
+ * Để gửi email thật qua Gmail SMTP, đặt SMTP_ENABLED = true và điền Mật khẩu ứng dụng (App Password) 16 ký tự vào SMTP_PASS hoặc tệp includes/mail_secret.local.php (đã đưa vào .gitignore).
  */
+
+if (file_exists(__DIR__ . '/mail_secret.local.php')) {
+    require_once __DIR__ . '/mail_secret.local.php';
+}
 
 if (!defined('ADMIN_GMAIL')) {
     define('ADMIN_GMAIL', 'qanh7c3@gmail.com');

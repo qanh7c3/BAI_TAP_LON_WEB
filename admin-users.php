@@ -37,11 +37,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $msg_err = $p_check['error'];
         } elseif (!$e_check['valid']) {
             $msg_err = $e_check['error'];
+        } elseif (($dup_err = user_find_duplicate('', $p_check['value'], $e_check['value'], $uid)) !== '') {
+            $msg_err = $dup_err;
         } elseif (admin_update_user($uid, $n_check['value'], $p_check['value'], $e_check['value'], $member_rank, $role, $status)) {
             $msg_ok = 'Đã cập nhật tài khoản #' . $uid . ' thành công!';
             $edit_user = null;
         } else {
             $msg_err = 'Không thể cập nhật tài khoản.';
+        }
+        if ($msg_err !== '') {
+            $edit_user = get_user_by_id($uid);
         }
     } elseif ($action === 'reset_password' && $uid > 0) {
         $new_pw = $_POST['new_password'] ?? '';

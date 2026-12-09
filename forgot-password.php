@@ -32,7 +32,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $req_err = '';
             $res = create_password_request($username, $email, $new_password, 'forgot', $reason, $req_err);
             if ($res && $res['ok']) {
-                $msg_ok = 'Yêu cầu cấp lại mật khẩu #' . $res['request_id'] . ' cho tài khoản "' . htmlspecialchars($username) . '" đã được gửi tới Gmail Admin (qanh7c3@gmail.com). Vui lòng chờ Admin xác nhận phê duyệt!';
+                $msg_ok = 'Yêu cầu cấp lại mật khẩu cho tài khoản "' . htmlspecialchars($username) . '" đã được gửi tới Gmail Admin. Vui lòng chờ Admin xác nhận phê duyệt!';
             } else {
                 $msg_err = $req_err ?: 'Không thể gửi yêu cầu khôi phục mật khẩu.';
             }
@@ -47,7 +47,7 @@ ob_start();
     <section class="booking-section">
         <h2>Yêu cầu khôi phục mật khẩu</h2>
         <p style="margin-bottom:14px;color:#475569;font-size:14px;">
-            Để đảm bảo an toàn tài khoản, yêu cầu đặt lại mật khẩu sẽ được gửi về Gmail Admin (<code>qanh7c3@gmail.com</code>) để xác nhận trước khi áp dụng.
+            Để đảm bảo an toàn tài khoản, yêu cầu đặt lại mật khẩu sẽ được gửi về Gmail Admin để xác nhận trước khi áp dụng.
         </p>
 
         <?php if ($msg_ok): ?>

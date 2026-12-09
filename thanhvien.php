@@ -243,7 +243,7 @@ ob_start();
             <div class="payment-verify-card">
                 <h4><i class="fa-solid fa-key"></i> Xác thực thanh toán</h4>
                 <div class="code-request-row">
-                    <button type="button" class="btn-send-code" onclick="requestUpgradeCode()">
+                    <button type="button" id="btn-send-upg-code" class="btn-send-code" onclick="requestUpgradeCode(this)">
                         <i class="fa-solid fa-paper-plane"></i> Gửi mã xác nhận tới Admin
                     </button>
                 </div>
@@ -282,8 +282,31 @@ function toggleUpgradeQR() {
     document.getElementById('qr-member-box').style.display = (m === 'Chuyển khoản QR') ? 'block' : 'none';
 }
 
-function requestUpgradeCode() {
+function startSendCodeCooldown(btn, seconds, defaultHtml) {
+    if (!btn) return;
+    if (btn._cdTimer) clearInterval(btn._cdTimer);
+    var left = parseInt(seconds || 10, 10);
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-clock"></i> Đã gửi! Chờ gửi lại (' + left + 's)';
+    btn._cdTimer = setInterval(function() {
+        left--;
+        if (left <= 0) {
+            clearInterval(btn._cdTimer);
+            btn._cdTimer = null;
+            btn.disabled = false;
+            btn.innerHTML = defaultHtml;
+        } else {
+            btn.innerHTML = '<i class="fa-solid fa-clock"></i> Đã gửi! Chờ gửi lại (' + left + 's)';
+        }
+    }, 1000);
+}
+
+function requestUpgradeCode(btn) {
+    var defaultHtml = '<i class="fa-solid fa-paper-plane"></i> Gửi mã xác nhận tới Admin';
     var st = document.getElementById('upg-code-status');
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Đang gửi mã...';
+
     var fd = new FormData();
     fd.append('request_type', 'upgrade_membership');
     fd.append('target_rank', document.getElementById('target_rank').value);
@@ -295,12 +318,21 @@ function requestUpgradeCode() {
             if (res.ok) {
                 st.className = 'code-status-msg ok';
                 st.innerText = res.message;
+                startSendCodeCooldown(btn, res.cooldown || 10, defaultHtml);
+            } else if (res.cooldown_remaining) {
+                st.className = 'code-status-msg err';
+                st.innerText = res.error;
+                startSendCodeCooldown(btn, res.cooldown_remaining, defaultHtml);
             } else {
+                btn.disabled = false;
+                btn.innerHTML = defaultHtml;
                 st.className = 'code-status-msg err';
                 st.innerText = res.error || 'Không thể gửi mã xác nhận.';
             }
         })
         .catch(function() {
+            btn.disabled = false;
+            btn.innerHTML = defaultHtml;
             st.className = 'code-status-msg err';
             st.innerText = 'Lỗi kết nối khi gửi mã.';
         });

@@ -47,7 +47,7 @@ ob_start();
     <section class="store-contact">
         <h2>Liên hệ với chúng tôi</h2>
         <p>Nếu cần hỗ trợ, khách hàng có thể liên hệ với Doof Food.</p>
-        <p>Email: dooffood@gmail.com | Admin: qanh7c3@gmail.com</p>
+        <p>Email: dooffood@gmail.com</p>
         <p>Hotline: 0123 456 789</p>
     </section>
 </main>

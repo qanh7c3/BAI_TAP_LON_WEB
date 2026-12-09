@@ -43,7 +43,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif (!$e_check['valid']) {
             $msg_err = $e_check['error'];
         } else {
-            if ($action === 'add') {
+            $dup_err = store_find_duplicate($store_name, $address, $p_check['value'], $e_check['value'], $action === 'edit' ? $sid : 0);
+            if ($dup_err !== '') {
+                $msg_err = $dup_err;
+            } elseif ($action === 'add') {
                 if (add_store($store_name, $address, $open_hours, $p_check['value'], $e_check['value'], $status)) {
                     $msg_ok = 'Đã thêm cửa hàng "' . $store_name . '" thành công!';
                 } else {

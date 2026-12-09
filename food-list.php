@@ -76,8 +76,12 @@ ob_start();
                         <tr>
                             <td><strong>#<?= (int)$item['food_id'] ?></strong></td>
                             <td>
+                                <?php $gal = get_food_gallery($item); ?>
                                 <?php if (!empty($item['food_image'])): ?>
                                     <img src="<?= htmlspecialchars($item['food_image']) ?>" alt="" style="width:72px;height:54px;object-fit:cover;border-radius:8px;border:1px solid #e5e5e5;">
+                                    <?php if (count($gal) > 1): ?>
+                                        <br><small style="color:#ee4d2d;font-weight:600;"><?= count($gal) ?> ảnh</small>
+                                    <?php endif; ?>
                                 <?php else: ?>
                                     <span style="color:#94a3b8;">Không ảnh</span>
                                 <?php endif; ?>

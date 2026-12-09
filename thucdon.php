@@ -101,14 +101,26 @@ ob_start();
     <div class="food-list">
         <?php foreach ($foods as $food):
             $options = parse_food_options($food['food_options'] ?? '');
+            $gallery = get_food_gallery($food);
+            $main_img = $gallery[0] ?? $food['food_image'];
+            $card_img_id = 'food-main-img-' . (int)$food['food_id'];
         ?>
             <article class="food-card">
                 <form method="post" action="thucdon.php" style="display:flex; flex-direction:column; height:100%;">
                     <input type="hidden" name="food_id" value="<?= (int)$food['food_id'] ?>">
                     <input type="hidden" name="current_cat" value="<?= htmlspecialchars($cat) ?>">
                     <div class="food-image">
-                        <img width="400px" src="<?= htmlspecialchars($food['food_image']) ?>" alt="<?= htmlspecialchars($food['food_name']) ?>">
+                        <img id="<?= $card_img_id ?>" width="400px" src="<?= htmlspecialchars($main_img) ?>" alt="<?= htmlspecialchars($food['food_name']) ?>">
                     </div>
+                    <?php if (count($gallery) > 1): ?>
+                        <div class="food-thumbs-row">
+                            <?php foreach ($gallery as $g_idx => $g_img): ?>
+                                <button type="button" class="food-thumb-btn <?= $g_idx === 0 ? 'active' : '' ?>" onclick="switchCardPhoto('<?= $card_img_id ?>', '<?= htmlspecialchars($g_img, ENT_QUOTES) ?>', this)">
+                                    <img src="<?= htmlspecialchars($g_img) ?>" alt="Ảnh <?= $g_idx + 1 ?>">
+                                </button>
+                            <?php endforeach; ?>
+                        </div>
+                    <?php endif; ?>
                     <div class="food-info">
                         <?php if (!empty($food['food_tag'])): ?>
                             <span class="food-tag"><?= htmlspecialchars($food['food_tag']) ?></span>
@@ -159,6 +171,18 @@ ob_start();
         <?php endforeach; ?>
     </div>
 </section>
+<script>
+function switchCardPhoto(imgId, src, btn) {
+    var img = document.getElementById(imgId);
+    if (img) img.src = src;
+    var row = btn.parentNode;
+    if (row) {
+        var btns = row.querySelectorAll('.food-thumb-btn');
+        for (var i = 0; i < btns.length; i++) btns[i].classList.remove('active');
+        btn.classList.add('active');
+    }
+}
+</script>
 <?php
 $content = ob_get_clean();
 include 'layouts/main.php';

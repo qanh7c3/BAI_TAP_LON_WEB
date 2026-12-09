@@ -57,6 +57,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $member_rank = $selected_rank;
 
     if (empty($errors)) {
+        $dup_err = user_find_duplicate($username, $phone, $email, 0);
+        if ($dup_err !== '') {
+            $errors[] = $dup_err;
+        }
+    }
+
+    if (empty($errors)) {
         $is_paid_rank = ($selected_rank !== 'Không hạng');
         $final_rank = 'Không hạng';
         $reg_flag = '1';
@@ -177,7 +184,7 @@ ob_start();
 
                 <div id="reg-otp-area" style="display:none;">
                     <div class="code-request-row">
-                        <button type="button" class="btn-send-code" onclick="requestRegisterPaymentCode()">
+                        <button type="button" class="btn-send-code" onclick="requestRegisterPaymentCode(this)">
                             <i class="fa-solid fa-paper-plane"></i> Gửi mã xác nhận thanh toán tới Admin
                         </button>
                     </div>
@@ -227,7 +234,27 @@ function toggleRegMethod() {
     qrBox.style.display = (method === 'Chuyển khoản QR') ? 'block' : 'none';
 }
 
-function requestRegisterPaymentCode() {
+function startSendCodeCooldown(btn, seconds, defaultHtml) {
+    if (!btn) return;
+    if (btn._cdTimer) clearInterval(btn._cdTimer);
+    var left = parseInt(seconds || 10, 10);
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-clock"></i> Đã gửi! Chờ gửi lại (' + left + 's)';
+    btn._cdTimer = setInterval(function() {
+        left--;
+        if (left <= 0) {
+            clearInterval(btn._cdTimer);
+            btn._cdTimer = null;
+            btn.disabled = false;
+            btn.innerHTML = defaultHtml;
+        } else {
+            btn.innerHTML = '<i class="fa-solid fa-clock"></i> Đã gửi! Chờ gửi lại (' + left + 's)';
+        }
+    }, 1000);
+}
+
+function requestRegisterPaymentCode(btn) {
+    var defaultHtml = '<i class="fa-solid fa-paper-plane"></i> Gửi mã xác nhận thanh toán tới Admin';
     var statusEl = document.getElementById('reg-code-status');
     var method = document.getElementById('reg_payment_method').value;
     var rank = document.getElementById('member_rank').value;
@@ -236,6 +263,9 @@ function requestRegisterPaymentCode() {
         statusEl.innerText = 'Vui lòng chọn phương thức thanh toán trong danh sách trước.';
         return;
     }
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Đang gửi mã...';
+
     var fd = new FormData();
     fd.append('request_type', 'register_membership');
     fd.append('payment_method', method);
@@ -250,12 +280,21 @@ function requestRegisterPaymentCode() {
             if (res.ok) {
                 statusEl.className = 'code-status-msg ok';
                 statusEl.innerText = res.message;
+                startSendCodeCooldown(btn, res.cooldown || 10, defaultHtml);
+            } else if (res.cooldown_remaining) {
+                statusEl.className = 'code-status-msg err';
+                statusEl.innerText = res.error;
+                startSendCodeCooldown(btn, res.cooldown_remaining, defaultHtml);
             } else {
+                btn.disabled = false;
+                btn.innerHTML = defaultHtml;
                 statusEl.className = 'code-status-msg err';
                 statusEl.innerText = res.error || 'Không thể gửi mã xác nhận.';
             }
         })
         .catch(function() {
+            btn.disabled = false;
+            btn.innerHTML = defaultHtml;
             statusEl.className = 'code-status-msg err';
             statusEl.innerText = 'Lỗi kết nối máy chủ khi gửi mã.';
         });

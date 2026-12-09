@@ -139,6 +139,40 @@ function register_user($username, $password, $fullname, $phone, $email = '', $me
     return $ok ? $new_id : false;
 }
 
+function user_find_duplicate($username, $phone, $email, $exclude_user_id = 0) {
+    global $conn;
+    connect_db();
+    $ex = (int)$exclude_user_id;
+    $n_user = normalize_username($username);
+    $n_phone = trim((string)$phone);
+    $n_mail = normalize_gmail($email);
+
+    $stmt = mysqli_prepare($conn, 'SELECT user_id, username, phone, email FROM users WHERE user_id != ?');
+    if (!$stmt) {
+        return '';
+    }
+    mysqli_stmt_bind_param($stmt, 'i', $ex);
+    mysqli_stmt_execute($stmt);
+    $res = mysqli_stmt_get_result($stmt);
+    $err = '';
+    while ($res && ($row = mysqli_fetch_assoc($res))) {
+        if ($n_user !== '' && normalize_username($row['username']) === $n_user) {
+            $err = 'Tên đăng nhập "' . $n_user . '" đã tồn tại trong hệ thống.';
+            break;
+        }
+        if ($n_phone !== '' && trim((string)$row['phone']) === $n_phone) {
+            $err = 'Số điện thoại "' . $n_phone . '" đã được sử dụng bởi tài khoản khác.';
+            break;
+        }
+        if ($n_mail !== '' && normalize_gmail($row['email'] ?? '') === $n_mail) {
+            $err = 'Gmail "' . $n_mail . '" đã được sử dụng bởi tài khoản khác.';
+            break;
+        }
+    }
+    mysqli_stmt_close($stmt);
+    return $err;
+}
+
 function upgrade_member_rank($user_id, $new_rank) {
     global $conn;
     connect_db();

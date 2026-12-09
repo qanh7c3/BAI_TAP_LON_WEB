@@ -30,7 +30,7 @@ ob_start();
     <section class="booking-section">
         <h2>Đăng nhập tài khoản</h2>
         <?php if (isset($_GET['registered']) && $_GET['registered'] === 'qr_pending'): ?>
-            <div class="alert alert-success">Đăng ký thành công! Tài khoản tạm thời đang ở <strong>Không hạng</strong>. Yêu cầu xác nhận thanh toán QR đã được gửi tới Gmail Admin (<code>qanh7c3@gmail.com</code>); hạng sẽ được kích hoạt ngay sau khi Admin duyệt.</div>
+            <div class="alert alert-success">Đăng ký thành công! Tài khoản tạm thời đang ở <strong>Không hạng</strong>. Yêu cầu xác nhận thanh toán QR đã được gửi tới Gmail Admin; hạng sẽ được kích hoạt ngay sau khi Admin duyệt.</div>
         <?php elseif (isset($_GET['registered']) && $_GET['registered'] === 'no_payment'): ?>
             <div class="alert alert-success">Đăng ký thành công! Do bạn chưa thanh toán phí nâng hạng nên tài khoản được khởi tạo ở mức <strong>Không hạng</strong>. Vui lòng đăng nhập.</div>
         <?php elseif (!empty($_GET['registered'])): ?>

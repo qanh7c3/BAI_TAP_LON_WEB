@@ -80,6 +80,20 @@ if ($request_type === 'register_membership') {
     exit;
 }
 
+$now_ts = time();
+$cooldown_sec = 10;
+$last_sent = (int)($_SESSION['last_payment_code_sent'][$request_type] ?? 0);
+if ($last_sent > 0 && ($now_ts - $last_sent) < $cooldown_sec) {
+    $remaining = $cooldown_sec - ($now_ts - $last_sent);
+    disconnect_db();
+    echo json_encode([
+        'ok' => false,
+        'cooldown_remaining' => $remaining,
+        'error' => "Mã xác nhận đã được gửi! Vui lòng chờ {$remaining} giây để gửi lại."
+    ], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
 $res = create_payment_code_request(
     $request_type,
     $payment_method,
@@ -100,7 +114,11 @@ if (!$res || !$res['ok']) {
 if (!isset($_SESSION['pending_payment_req'])) {
     $_SESSION['pending_payment_req'] = [];
 }
+if (!isset($_SESSION['last_payment_code_sent'])) {
+    $_SESSION['last_payment_code_sent'] = [];
+}
 $_SESSION['pending_payment_req'][$request_type] = (int)$res['request_id'];
+$_SESSION['last_payment_code_sent'][$request_type] = $now_ts;
 
 echo json_encode([
     'ok' => true,
@@ -108,5 +126,6 @@ echo json_encode([
     'reference_code' => $res['reference_code'],
     'amount' => (int)$res['amount'],
     'payment_method' => $res['payment_method'],
-    'message' => 'Đã gửi mã xác nhận thanh toán (' . $payment_method . ' - ' . number_format($amount, 0, ',', '.') . 'đ) tới Admin (' . ADMIN_GMAIL . ' / trang Quản trị Admin). Vui lòng nhận mã 6 số từ Admin và nhập vào ô bên dưới.'
+    'cooldown' => $cooldown_sec,
+    'message' => 'Đã gửi mã xác nhận thanh toán (' . $payment_method . ' - ' . number_format($amount, 0, ',', '.') . 'đ) tới Gmail Admin! Vui lòng liên hệ Admin lấy mã 6 số và nhập vào ô bên dưới (có thể gửi lại sau 10 giây).'
 ], JSON_UNESCAPED_UNICODE);

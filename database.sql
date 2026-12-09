@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS tb_foods (
     food_address VARCHAR(255) DEFAULT '',
     food_price INT NOT NULL DEFAULT 0,
     food_image VARCHAR(255) DEFAULT '',
+    food_gallery TEXT NULL,
     food_options VARCHAR(255) DEFAULT ''
 );
 

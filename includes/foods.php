@@ -121,30 +121,86 @@ function resolve_food_option_price($food, $submitted_option) {
     return ['option_name' => $options[0]['name'], 'price' => $options[0]['price']];
 }
 
-function add_food($food_name, $food_category, $food_tag, $food_desc, $food_address, $food_price, $food_image, $food_options) {
+function get_food_gallery($food) {
+    $gallery = [];
+    if (!empty($food['food_gallery'])) {
+        $decoded = json_decode((string)$food['food_gallery'], true);
+        if (is_array($decoded)) {
+            foreach ($decoded as $img) {
+                $img = trim((string)$img);
+                if ($img !== '' && !in_array($img, $gallery, true)) {
+                    $gallery[] = $img;
+                }
+            }
+        }
+    }
+    $primary = trim((string)($food['food_image'] ?? ''));
+    if ($primary !== '') {
+        $idx = array_search($primary, $gallery, true);
+        if ($idx !== false) {
+            unset($gallery[$idx]);
+        }
+        array_unshift($gallery, $primary);
+    }
+    return array_values($gallery);
+}
+
+function food_exists_by_name($food_name, $exclude_food_id = 0) {
     global $conn;
     connect_db();
-    $price = (int)$food_price;
-    $stmt = mysqli_prepare($conn, 'INSERT INTO tb_foods (food_name, food_category, food_tag, food_desc, food_address, food_price, food_image, food_options) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+    $clean = trim((string)$food_name);
+    $norm = function_exists('mb_strtolower') ? mb_strtolower($clean, 'UTF-8') : strtolower($clean);
+    $ex = (int)$exclude_food_id;
+    $stmt = mysqli_prepare($conn, 'SELECT food_id, food_name FROM tb_foods WHERE food_id != ?');
     if (!$stmt) {
         return false;
     }
-    mysqli_stmt_bind_param($stmt, 'sssssiss', $food_name, $food_category, $food_tag, $food_desc, $food_address, $price, $food_image, $food_options);
+    mysqli_stmt_bind_param($stmt, 'i', $ex);
+    mysqli_stmt_execute($stmt);
+    $res = mysqli_stmt_get_result($stmt);
+    $dup = false;
+    while ($res && ($row = mysqli_fetch_assoc($res))) {
+        $existing = trim((string)$row['food_name']);
+        $existing_norm = function_exists('mb_strtolower') ? mb_strtolower($existing, 'UTF-8') : strtolower($existing);
+        if ($existing_norm === $norm) {
+            $dup = true;
+            break;
+        }
+    }
+    mysqli_stmt_close($stmt);
+    return $dup;
+}
+
+function add_food($food_name, $food_category, $food_tag, $food_desc, $food_address, $food_price, $food_image, $food_options, $food_gallery = '') {
+    global $conn;
+    connect_db();
+    $price = (int)$food_price;
+    if ($food_gallery === '' && $food_image !== '') {
+        $food_gallery = json_encode([$food_image], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+    $stmt = mysqli_prepare($conn, 'INSERT INTO tb_foods (food_name, food_category, food_tag, food_desc, food_address, food_price, food_image, food_gallery, food_options) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+    if (!$stmt) {
+        return false;
+    }
+    mysqli_stmt_bind_param($stmt, 'sssssisss', $food_name, $food_category, $food_tag, $food_desc, $food_address, $price, $food_image, $food_gallery, $food_options);
     $ok = mysqli_stmt_execute($stmt);
     mysqli_stmt_close($stmt);
     return $ok;
 }
 
-function edit_food($food_id, $food_name, $food_category, $food_tag, $food_desc, $food_address, $food_price, $food_image, $food_options) {
+function edit_food($food_id, $food_name, $food_category, $food_tag, $food_desc, $food_address, $food_price, $food_image, $food_options, $food_gallery = '') {
     global $conn;
     connect_db();
     $id = (int)$food_id;
     $price = (int)$food_price;
-    $stmt = mysqli_prepare($conn, 'UPDATE tb_foods SET food_name = ?, food_category = ?, food_tag = ?, food_desc = ?, food_address = ?, food_price = ?, food_image = ?, food_options = ? WHERE food_id = ?');
+    if ($food_gallery === '' && $food_image !== '') {
+        $food_gallery = json_encode([$food_image], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+    $stmt = mysqli_prepare($conn, 'UPDATE tb_foods SET food_name = ?, food_category = ?, food_tag = ?, food_desc = ?, food_address = ?, food_price = ?, food_image = ?, food_gallery = ?, food_options = ? WHERE food_id = ?');
     if (!$stmt) {
         return false;
     }
-    mysqli_stmt_bind_param($stmt, 'sssssissi', $food_name, $food_category, $food_tag, $food_desc, $food_address, $price, $food_image, $food_options, $id);
+    mysqli_stmt_bind_param($stmt, 'sssssisssi', $food_name, $food_category, $food_tag, $food_desc, $food_address, $price, $food_image, $food_gallery, $food_options, $id);
     $ok = mysqli_stmt_execute($stmt);
     mysqli_stmt_close($stmt);
     return $ok;

@@ -73,3 +73,46 @@ function delete_store($store_id) {
     mysqli_stmt_close($stmt);
     return $ok;
 }
+
+function store_find_duplicate($store_name, $address, $phone, $email, $exclude_store_id = 0) {
+    global $conn;
+    connect_db();
+    $ex = (int)$exclude_store_id;
+    $lower = function($s) {
+        $s = trim((string)$s);
+        return function_exists('mb_strtolower') ? mb_strtolower($s, 'UTF-8') : strtolower($s);
+    };
+    $n_name = $lower($store_name);
+    $n_addr = $lower($address);
+    $n_phone = trim((string)$phone);
+    $n_mail = $lower($email);
+
+    $stmt = mysqli_prepare($conn, 'SELECT store_id, store_name, address, phone, email FROM tb_stores WHERE store_id != ?');
+    if (!$stmt) {
+        return '';
+    }
+    mysqli_stmt_bind_param($stmt, 'i', $ex);
+    mysqli_stmt_execute($stmt);
+    $res = mysqli_stmt_get_result($stmt);
+    $err = '';
+    while ($res && ($row = mysqli_fetch_assoc($res))) {
+        if ($n_name !== '' && $lower($row['store_name']) === $n_name) {
+            $err = 'Tên cửa hàng "' . $store_name . '" đã tồn tại trong hệ thống.';
+            break;
+        }
+        if ($n_addr !== '' && $lower($row['address']) === $n_addr) {
+            $err = 'Địa chỉ "' . $address . '" đã trùng với cửa hàng "' . $row['store_name'] . '".';
+            break;
+        }
+        if ($n_phone !== '' && trim((string)$row['phone']) === $n_phone) {
+            $err = 'Số điện thoại / Hotline "' . $n_phone . '" đã thuộc về cửa hàng "' . $row['store_name'] . '".';
+            break;
+        }
+        if ($n_mail !== '' && $lower($row['email'] ?? '') === $n_mail) {
+            $err = 'Gmail "' . $email . '" đã được đăng ký cho cửa hàng "' . $row['store_name'] . '".';
+            break;
+        }
+    }
+    mysqli_stmt_close($stmt);
+    return $err;
+}

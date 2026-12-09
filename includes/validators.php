@@ -234,6 +234,62 @@ function get_allowed_catering_statuses() {
     return ['Đã đặt cọc', 'Đã xác nhận', 'Đang chuẩn bị', 'Đang phục vụ', 'Hoàn thành', 'Đã hủy'];
 }
 
+if (!defined('MAX_FOOD_IMAGES')) {
+    define('MAX_FOOD_IMAGES', 5);
+}
+
+function get_food_price_presets() {
+    return [5000, 10000, 15000, 20000, 25000, 30000, 35000, 45000, 50000, 60000, 65000, 75000, 85000, 100000, 120000, 150000, 200000];
+}
+
+function handle_food_gallery_uploads($files, $max_new = MAX_FOOD_IMAGES, $base_dir = null) {
+    if (!isset($files) || !is_array($files) || !isset($files['name'])) {
+        return ['valid' => true, 'paths' => [], 'error' => ''];
+    }
+    $normalized = [];
+    if (is_array($files['name'])) {
+        $count = count($files['name']);
+        for ($i = 0; $i < $count; $i++) {
+            $err = $files['error'][$i] ?? UPLOAD_ERR_NO_FILE;
+            if ($err === UPLOAD_ERR_NO_FILE) {
+                continue;
+            }
+            $normalized[] = [
+                'name' => $files['name'][$i] ?? '',
+                'type' => $files['type'][$i] ?? '',
+                'tmp_name' => $files['tmp_name'][$i] ?? '',
+                'error' => $err,
+                'size' => $files['size'][$i] ?? 0
+            ];
+        }
+    } elseif (($files['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+        $normalized[] = $files;
+    }
+
+    if (count($normalized) > (int)$max_new) {
+        return ['valid' => false, 'paths' => [], 'error' => 'Mỗi món ăn chỉ được chèn tối đa ' . MAX_FOOD_IMAGES . ' ảnh.'];
+    }
+
+    $root = $base_dir ?: dirname(__DIR__);
+    $saved_paths = [];
+    foreach ($normalized as $single) {
+        $res = handle_food_image_upload($single, $root);
+        if (!$res['valid']) {
+            foreach ($saved_paths as $sp) {
+                $abs = $root . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $sp);
+                if (file_exists($abs)) {
+                    @unlink($abs);
+                }
+            }
+            return ['valid' => false, 'paths' => [], 'error' => $res['error']];
+        }
+        if ($res['uploaded'] && $res['path'] !== '') {
+            $saved_paths[] = $res['path'];
+        }
+    }
+    return ['valid' => true, 'paths' => $saved_paths, 'error' => ''];
+}
+
 function validate_payment_code($code) {
     $clean = trim((string)$code);
     if ($clean === '') {

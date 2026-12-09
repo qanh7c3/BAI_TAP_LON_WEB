@@ -214,7 +214,7 @@ ob_start();
                 </div>
 
                 <div class="code-request-row">
-                    <button type="button" class="btn-send-code" onclick="requestCateringDepositCode()">
+                    <button type="button" class="btn-send-code" onclick="requestCateringDepositCode(this)">
                         <i class="fa-solid fa-paper-plane"></i> Gửi mã xác nhận đặt cọc tới Admin
                     </button>
                 </div>
@@ -283,8 +283,31 @@ function toggleCateringQR() {
     document.getElementById('cat-qr-box').style.display = (m === 'Chuyển khoản QR') ? 'block' : 'none';
 }
 
-function requestCateringDepositCode() {
+function startSendCodeCooldown(btn, seconds, defaultHtml) {
+    if (!btn) return;
+    if (btn._cdTimer) clearInterval(btn._cdTimer);
+    var left = parseInt(seconds || 10, 10);
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-clock"></i> Đã gửi! Chờ gửi lại (' + left + 's)';
+    btn._cdTimer = setInterval(function() {
+        left--;
+        if (left <= 0) {
+            clearInterval(btn._cdTimer);
+            btn._cdTimer = null;
+            btn.disabled = false;
+            btn.innerHTML = defaultHtml;
+        } else {
+            btn.innerHTML = '<i class="fa-solid fa-clock"></i> Đã gửi! Chờ gửi lại (' + left + 's)';
+        }
+    }, 1000);
+}
+
+function requestCateringDepositCode(btn) {
+    var defaultHtml = '<i class="fa-solid fa-paper-plane"></i> Gửi mã xác nhận đặt cọc tới Admin';
     var st = document.getElementById('cat-code-status');
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Đang gửi mã...';
+
     var fd = new FormData();
     fd.append('request_type', 'catering_deposit');
     fd.append('service_type', document.getElementById('service').value);
@@ -299,12 +322,21 @@ function requestCateringDepositCode() {
             if (res.ok) {
                 st.className = 'code-status-msg ok';
                 st.innerText = res.message;
+                startSendCodeCooldown(btn, res.cooldown || 10, defaultHtml);
+            } else if (res.cooldown_remaining) {
+                st.className = 'code-status-msg err';
+                st.innerText = res.error;
+                startSendCodeCooldown(btn, res.cooldown_remaining, defaultHtml);
             } else {
+                btn.disabled = false;
+                btn.innerHTML = defaultHtml;
                 st.className = 'code-status-msg err';
                 st.innerText = res.error || 'Không thể gửi mã đặt cọc.';
             }
         })
         .catch(function() {
+            btn.disabled = false;
+            btn.innerHTML = defaultHtml;
             st.className = 'code-status-msg err';
             st.innerText = 'Lỗi kết nối khi gửi mã.';
         });

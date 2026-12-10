@@ -63,7 +63,22 @@ function edit_store($store_id, $store_name, $address, $open_hours, $phone, $emai
 function delete_store($store_id) {
     global $conn;
     connect_db();
-    $stmt = mysqli_prepare($conn, 'DELETE FROM tb_stores WHERE store_id = ?');
+    $stmt = mysqli_prepare($conn, "UPDATE tb_stores SET status = 'inactive' WHERE store_id = ?");
+    if (!$stmt) {
+        return false;
+    }
+    $id = (int)$store_id;
+    mysqli_stmt_bind_param($stmt, 'i', $id);
+    $ok = mysqli_stmt_execute($stmt);
+    $affected = $ok ? mysqli_stmt_affected_rows($stmt) : 0;
+    mysqli_stmt_close($stmt);
+    return $ok && $affected > 0;
+}
+
+function restore_store($store_id) {
+    global $conn;
+    connect_db();
+    $stmt = mysqli_prepare($conn, "UPDATE tb_stores SET status = 'active' WHERE store_id = ?");
     if (!$stmt) {
         return false;
     }

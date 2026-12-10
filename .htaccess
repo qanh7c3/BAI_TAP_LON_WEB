@@ -1,0 +1,11 @@
+Options -Indexes
+
+<FilesMatch "\.(sql|log|md)$">
+    Require all denied
+</FilesMatch>
+
+<FilesMatch "^(\.htaccess|\.gitignore|mail_secret\.local\.php)$">
+    Require all denied
+</FilesMatch>
+
+RedirectMatch 403 ^.*/\.git(/.*)?$

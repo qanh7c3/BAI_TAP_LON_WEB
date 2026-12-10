@@ -71,24 +71,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if ($is_paid_rank) {
             if ($reg_payment_method === '' && $payment_verify_code === '') {
-                // Chưa chọn thanh toán và chưa nhập mã: cho phép tạo tài khoản ở mức Không hạng
                 $final_rank = 'Không hạng';
                 $reg_flag = 'no_payment';
-            } elseif (!in_array($reg_payment_method, ['Tiền mặt', 'Chuyển khoản QR'], true)) {
+            } elseif ($reg_payment_method === '') {
                 $errors[] = 'Vui lòng chọn phương thức thanh toán (Tiền mặt hoặc Chuyển khoản QR).';
             } else {
+                $reg_payment_method = normalize_payment_method($reg_payment_method);
                 $pref_id = (int)($_SESSION['pending_payment_req']['register_membership'] ?? 0);
                 $verify_err = '';
-                $verified_req = verify_and_consume_payment_code(
+                $verified_req = validate_payment_code_only(
                     'register_membership',
                     $payment_verify_code,
                     get_membership_price($selected_rank),
                     $selected_rank,
                     $pref_id,
                     null,
-                    null,
-                    null,
-                    '',
                     $verify_err
                 );
                 if (!$verified_req) {
@@ -103,16 +100,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $new_user_id = register_user($username, $password, $fullname, $phone, $email, $final_rank);
             if ($new_user_id) {
                 if ($verified_req) {
-                    global $conn;
-                    connect_db();
-                    $ref = 'REG-' . $new_user_id;
-                    $upd = mysqli_prepare($conn, 'UPDATE tb_qr_requests SET user_id = ?, reference_code = ? WHERE request_id = ?');
-                    if ($upd) {
-                        $req_id_int = (int)$verified_req['request_id'];
-                        mysqli_stmt_bind_param($upd, 'isi', $new_user_id, $ref, $req_id_int);
-                        mysqli_stmt_execute($upd);
-                        mysqli_stmt_close($upd);
-                    }
+                    $consume_err = '';
+                    consume_payment_code_by_id((int)$verified_req['request_id'], null, null, $new_user_id, 'REG-' . $new_user_id, $consume_err);
                     unset($_SESSION['pending_payment_req']['register_membership']);
                 }
                 disconnect_db();
@@ -173,8 +162,8 @@ ob_start();
                 <label for="reg_payment_method">Phương thức thanh toán:</label>
                 <select id="reg_payment_method" name="reg_payment_method" onchange="toggleRegMethod()">
                     <option value="" <?= $reg_payment_method === '' ? 'selected' : '' ?>>-- Chưa thanh toán (đăng ký Không hạng) --</option>
-                    <option value="Tiền mặt" <?= $reg_payment_method === 'Tiền mặt' ? 'selected' : '' ?>>Thanh toán tiền mặt tại quầy (xác thực mã Admin)</option>
-                    <option value="Chuyển khoản QR" <?= $reg_payment_method === 'Chuyển khoản QR' ? 'selected' : '' ?>>Chuyển khoản QR (xác thực mã Admin)</option>
+                    <option value="COD" <?= $reg_payment_method === 'COD' ? 'selected' : '' ?>>Thanh toán tiền mặt tại quầy (xác thực mã Admin)</option>
+                    <option value="QR" <?= $reg_payment_method === 'QR' ? 'selected' : '' ?>>Chuyển khoản QR (xác thực mã Admin)</option>
                 </select>
 
                 <div id="reg-qr-preview" class="payment-qr-box" style="display:none;">
@@ -231,7 +220,7 @@ function toggleRegMethod() {
     var qrBox = document.getElementById('reg-qr-preview');
     var otpArea = document.getElementById('reg-otp-area');
     otpArea.style.display = (method !== '') ? 'block' : 'none';
-    qrBox.style.display = (method === 'Chuyển khoản QR') ? 'block' : 'none';
+    qrBox.style.display = (method === 'QR') ? 'block' : 'none';
 }
 
 function startSendCodeCooldown(btn, seconds, defaultHtml) {

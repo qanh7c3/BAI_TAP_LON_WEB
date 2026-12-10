@@ -19,9 +19,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($action === 'delete') {
         $sid = (int)($_POST['store_id'] ?? 0);
         if ($sid > 0 && delete_store($sid)) {
-            $msg_ok = 'Đã xóa cửa hàng #' . $sid . ' thành công.';
+            $msg_ok = 'Đã chuyển cửa hàng #' . $sid . ' sang trạng thái tạm ngưng (xóa mềm)!';
         } else {
-            $msg_err = 'Không thể xóa cửa hàng.';
+            $msg_err = 'Không thể tạm ngưng cửa hàng.';
+        }
+    } elseif ($action === 'restore') {
+        $sid = (int)($_POST['store_id'] ?? 0);
+        if ($sid > 0 && restore_store($sid)) {
+            $msg_ok = 'Đã kích hoạt lại cửa hàng #' . $sid . '!';
+        } else {
+            $msg_err = 'Không thể khôi phục cửa hàng.';
         }
     } elseif ($action === 'add' || $action === 'edit') {
         $sid = (int)($_POST['store_id'] ?? 0);
@@ -180,11 +187,19 @@ ob_start();
                             <td>
                                 <div style="display:flex;gap:6px;">
                                     <a href="admin-stores.php?edit_id=<?= (int)$st['store_id'] ?>" class="btn-edit-sm"><i class="fa-solid fa-pen"></i> Sửa</a>
-                                    <form method="post" action="admin-stores.php" style="margin:0;">
-                                        <input type="hidden" name="action" value="delete">
-                                        <input type="hidden" name="store_id" value="<?= (int)$st['store_id'] ?>">
-                                        <button type="submit" class="btn-danger-sm" onclick="return confirm('Xác nhận xóa cửa hàng này?');"><i class="fa-solid fa-trash"></i> Xóa</button>
-                                    </form>
+                                    <?php if ($st['status'] === 'active'): ?>
+                                        <form method="post" action="admin-stores.php" style="margin:0;">
+                                            <input type="hidden" name="action" value="delete">
+                                            <input type="hidden" name="store_id" value="<?= (int)$st['store_id'] ?>">
+                                            <button type="submit" class="btn-danger-sm" onclick="return confirm('Xác nhận tạm ngưng chi nhánh này?');"><i class="fa-solid fa-ban"></i> Tạm ngưng</button>
+                                        </form>
+                                    <?php else: ?>
+                                        <form method="post" action="admin-stores.php" style="margin:0;">
+                                            <input type="hidden" name="action" value="restore">
+                                            <input type="hidden" name="store_id" value="<?= (int)$st['store_id'] ?>">
+                                            <button type="submit" class="btn-success-sm"><i class="fa-solid fa-rotate-left"></i> Kích hoạt</button>
+                                        </form>
+                                    <?php endif; ?>
                                 </div>
                             </td>
                         </tr>

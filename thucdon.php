@@ -21,8 +21,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['add_to_cart'])) {
         exit;
     }
 
-    if (!empty($food)) {
-        $resolved = resolve_food_option_price($food, $_POST['food_option'] ?? '');
+    if (empty($food) || ($food['status'] ?? 'active') !== 'active' || (int)($food['is_available'] ?? 1) !== 1) {
+        $redirect_url = 'thucdon.php?qty_err=' . urlencode('Món ăn này hiện đã tạm hết hàng hoặc ngừng phục vụ.');
+        if (!empty($_POST['current_cat'])) {
+            $redirect_url .= '&cat=' . urlencode($_POST['current_cat']);
+        }
+        disconnect_db();
+        header('Location: ' . $redirect_url);
+        exit;
+    }
+
+    $resolved = resolve_food_option_price($food, $_POST['food_option'] ?? '');
         $opt_label = $resolved['option_name'];
         $price = (int)$resolved['price'];
         $quantity = $qty_check['value'];
@@ -55,7 +64,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['add_to_cart'])) {
                 'quantity' => $quantity
             ];
         }
-    }
 
     $redirect_url = 'thucdon.php?added=1';
     if (!empty($_POST['current_cat'])) {
@@ -104,6 +112,7 @@ ob_start();
             $gallery = get_food_gallery($food);
             $main_img = $gallery[0] ?? $food['food_image'];
             $card_img_id = 'food-main-img-' . (int)$food['food_id'];
+            $is_avail = ((int)($food['is_available'] ?? 1) === 1);
         ?>
             <article class="food-card">
                 <form method="post" action="thucdon.php" style="display:flex; flex-direction:column; height:100%;">
@@ -122,6 +131,9 @@ ob_start();
                         </div>
                     <?php endif; ?>
                     <div class="food-info">
+                        <?php if (!$is_avail): ?>
+                            <span class="badge badge-cancel" style="margin-bottom:6px;display:inline-block;">Tạm hết món</span>
+                        <?php endif; ?>
                         <?php if (!empty($food['food_tag'])): ?>
                             <span class="food-tag"><?= htmlspecialchars($food['food_tag']) ?></span>
                         <?php endif; ?>
@@ -164,7 +176,11 @@ ob_start();
                     </div>
                     <div class="food-bottom">
                         <p class="food-price"><?= number_format((int)$food['food_price'], 0, ',', '.') ?>đ</p>
-                        <button type="submit" name="add_to_cart" value="1" class="btn-add">+ Thêm vào giỏ hàng</button>
+                        <?php if ($is_avail): ?>
+                            <button type="submit" name="add_to_cart" value="1" class="btn-add">+ Thêm vào giỏ hàng</button>
+                        <?php else: ?>
+                            <button type="button" class="btn-add" disabled style="background:#cbd5e1;color:#475569;cursor:not-allowed;">Hết món</button>
+                        <?php endif; ?>
                     </div>
                 </form>
             </article>

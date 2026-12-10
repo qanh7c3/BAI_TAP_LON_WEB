@@ -116,7 +116,7 @@ function validate_food_quantity($qty, $min = 1, $max = 99) {
     return ['valid' => true, 'value' => $val, 'error' => ''];
 }
 
-function validate_catering_quantity($qty, $min = 10, $max = 5000) {
+function validate_catering_quantity($qty, $min = 10, $max = 500) {
     if (!is_numeric($qty) || (string)(int)$qty !== trim((string)$qty)) {
         return ['valid' => false, 'value' => $min, 'error' => 'Số suất đặt tiệc phải là số nguyên hợp lệ.'];
     }
@@ -168,7 +168,7 @@ function normalize_and_validate_food_options($raw) {
     return ['valid' => true, 'value' => implode('|', $clean_parts), 'error' => ''];
 }
 
-function validate_serve_date($date) {
+function validate_serve_date($date, $min_days_ahead = 1) {
     $date = trim((string)$date);
     if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $date, $m)) {
         return ['valid' => false, 'value' => $date, 'error' => 'Ngày phục vụ không đúng định dạng YYYY-MM-DD.'];
@@ -176,15 +176,51 @@ function validate_serve_date($date) {
     if (!checkdate((int)$m[2], (int)$m[3], (int)$m[1])) {
         return ['valid' => false, 'value' => $date, 'error' => 'Ngày phục vụ không tồn tại trên lịch.'];
     }
-    $today = date('Y-m-d');
-    if ($date < $today) {
-        return ['valid' => false, 'value' => $date, 'error' => 'Ngày phục vụ không được nhỏ hơn ngày hôm nay.'];
+    $min_days = max(0, (int)$min_days_ahead);
+    $min_date = date('Y-m-d', strtotime('+' . $min_days . ' day'));
+    if ($date < $min_date) {
+        $msg = $min_days >= 1
+            ? 'Ngày tổ chức tiệc phải từ ngày mai trở đi (trước ít nhất 1 ngày để Doof Food chuẩn bị).'
+            : 'Ngày phục vụ không được nhỏ hơn ngày hôm nay.';
+        return ['valid' => false, 'value' => $date, 'error' => $msg];
     }
     return ['valid' => true, 'value' => $date, 'error' => ''];
 }
 
+function validate_serve_time($time) {
+    $time = trim((string)$time);
+    if (!preg_match('/^([01]\d|2[0-3]):([0-5]\d)$/', $time, $m)) {
+        return ['valid' => false, 'value' => '11:00', 'error' => 'Giờ tổ chức tiệc không đúng định dạng HH:MM.'];
+    }
+    $minutes = ((int)$m[1]) * 60 + (int)$m[2];
+    if ($minutes < 360 || $minutes > 1320) {
+        return ['valid' => false, 'value' => $time, 'error' => 'Giờ phục vụ tiệc phải trong khung 06:00 đến 22:00.'];
+    }
+    return ['valid' => true, 'value' => $time, 'error' => ''];
+}
+
 function get_allowed_ranks() {
     return ['Không hạng', 'Bạc', 'Vàng', 'Kim Cương'];
+}
+
+function get_rank_level($rank) {
+    $levels = [
+        'Không hạng' => 0,
+        'Bạc' => 1,
+        'Vàng' => 2,
+        'Kim Cương' => 3
+    ];
+    return $levels[$rank] ?? 0;
+}
+
+function get_rank_discount_rate($rank) {
+    $rates = [
+        'Không hạng' => 0.0,
+        'Bạc' => 0.05,
+        'Vàng' => 0.10,
+        'Kim Cương' => 0.15
+    ];
+    return $rates[$rank] ?? 0.0;
 }
 
 function get_membership_price($rank) {
@@ -197,8 +233,54 @@ function get_membership_price($rank) {
     return $prices[$rank] ?? 0;
 }
 
+function normalize_payment_method($raw) {
+    $clean = trim((string)$raw);
+    $lower = function_exists('mb_strtolower') ? mb_strtolower($clean, 'UTF-8') : strtolower($clean);
+    if ($clean === 'COD' || $lower === 'cod' || $lower === 'cash' || strpos($lower, 'tiền mặt') !== false) {
+        return 'COD';
+    }
+    return 'QR';
+}
+
+function format_payment_method($method) {
+    $clean = trim((string)$method);
+    if ($clean === 'COD') {
+        return 'Tiền mặt (COD)';
+    }
+    if ($clean === 'QR') {
+        return 'Chuyển khoản QR';
+    }
+    return $clean;
+}
+
+function get_voucher_definitions() {
+    return [
+        'DOOF10' => [
+            'type' => 'percent',
+            'value' => 10,
+            'min_subtotal' => 100000,
+            'expires_at' => '2026-12-31',
+            'label' => 'Giảm 10% (đơn từ 100.000đ)'
+        ],
+        'DOOF20' => [
+            'type' => 'fixed',
+            'value' => 20000,
+            'min_subtotal' => 150000,
+            'expires_at' => '2026-12-31',
+            'label' => 'Giảm 20.000đ (đơn từ 150.000đ)'
+        ],
+        'DOOF30' => [
+            'type' => 'percent',
+            'value' => 30,
+            'min_subtotal' => 250000,
+            'expires_at' => '2026-12-31',
+            'label' => 'Giảm 30% (đơn từ 250.000đ)'
+        ]
+    ];
+}
+
 function get_allowed_order_statuses() {
-    return ['Chờ xác nhận QR', 'Đã đặt', 'Đang chuẩn bị', 'Đang giao', 'Hoàn thành', 'Đã hủy'];
+    return ['Chờ xác nhận', 'Đang chuẩn bị', 'Đang giao', 'Hoàn thành', 'Đã hủy'];
 }
 
 function get_catering_service_prices() {
@@ -217,14 +299,20 @@ function get_catering_service_labels() {
     ];
 }
 
-function calculate_catering_pricing($service_type, $meal_quantity) {
+function calculate_catering_pricing($service_type, $meal_quantity, $member_rank = 'Không hạng') {
     $prices = get_catering_service_prices();
     $unit_price = $prices[$service_type] ?? 120000;
     $qty = max(1, (int)$meal_quantity);
-    $estimated_total = $unit_price * $qty;
+    $subtotal = $unit_price * $qty;
+    $discount_rate = get_rank_discount_rate($member_rank);
+    $discount_amount = (int)round($subtotal * $discount_rate);
+    $estimated_total = max(0, $subtotal - $discount_amount);
     $deposit_amount = max(300000, (int)round($estimated_total * 0.30));
     return [
         'unit_price' => $unit_price,
+        'subtotal' => $subtotal,
+        'discount_rate' => $discount_rate,
+        'discount_amount' => $discount_amount,
         'estimated_total' => $estimated_total,
         'deposit_amount' => $deposit_amount
     ];

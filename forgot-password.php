@@ -47,7 +47,7 @@ ob_start();
     <section class="booking-section">
         <h2>Yêu cầu khôi phục mật khẩu</h2>
         <p style="margin-bottom:14px;color:#475569;font-size:14px;">
-            Để đảm bảo an toàn tài khoản, yêu cầu đặt lại mật khẩu sẽ được gửi về Gmail Admin để xác nhận trước khi áp dụng.
+            Để đảm bảo an toàn tài khoản, bạn cần nhập đúng Tên đăng nhập và Gmail đã đăng ký; yêu cầu đặt lại mật khẩu sẽ được gửi về Gmail Admin để xác nhận trước khi áp dụng.
         </p>
 
         <?php if ($msg_ok): ?>
@@ -61,7 +61,7 @@ ob_start();
             <label for="username">Tên đăng nhập:</label>
             <input type="text" id="username" name="username" value="<?= htmlspecialchars($username) ?>" placeholder="Nhập tên đăng nhập cần đổi mật khẩu" required>
 
-            <label for="email">Gmail liên hệ / đã đăng ký:</label>
+            <label for="email">Gmail đã đăng ký của tài khoản:</label>
             <input type="email" id="email" name="email" value="<?= htmlspecialchars($email) ?>" placeholder="VD: tenban@gmail.com" required>
 
             <label for="new_password">Mật khẩu mới mong muốn:</label>

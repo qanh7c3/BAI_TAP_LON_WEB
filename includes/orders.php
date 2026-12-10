@@ -3,9 +3,11 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/validators.php';
 require_once __DIR__ . '/mailer.php';
 require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/foods.php';
 
 function get_order_badge_class($status) {
     $map = [
+        'Chờ xác nhận' => 'badge-placed',
         'Chờ xác nhận QR' => 'badge-qr',
         'Đã đặt' => 'badge-placed',
         'Đang chuẩn bị' => 'badge-preparing',
@@ -16,26 +18,59 @@ function get_order_badge_class($status) {
     return $map[$status] ?? 'badge-user';
 }
 
-function create_order($user_id, $customer_name, $customer_phone, $customer_address, $order_note, $payment_method, $voucher_code, $discount_amount, $total_amount, $cart_items, $initial_status = 'Đã đặt', &$out_order_id = null) {
+function get_next_order_statuses($current_status) {
+    $current = trim((string)$current_status);
+    $transitions = [
+        'Chờ xác nhận' => ['Chờ xác nhận', 'Đang chuẩn bị', 'Đang giao', 'Hoàn thành', 'Đã hủy'],
+        'Đã đặt' => ['Đã đặt', 'Đang chuẩn bị', 'Đang giao', 'Hoàn thành', 'Đã hủy'],
+        'Chờ xác nhận QR' => ['Chờ xác nhận QR', 'Chờ xác nhận', 'Đang chuẩn bị', 'Đang giao', 'Hoàn thành', 'Đã hủy'],
+        'Đang chuẩn bị' => ['Đang chuẩn bị', 'Đang giao', 'Hoàn thành', 'Đã hủy'],
+        'Đang giao' => ['Đang giao', 'Hoàn thành', 'Đã hủy'],
+        'Hoàn thành' => ['Hoàn thành'],
+        'Đã hủy' => ['Đã hủy']
+    ];
+    return $transitions[$current] ?? get_allowed_order_statuses();
+}
+
+function create_order($user_id, $customer_name, $customer_phone, $customer_address, $order_note, $payment_method, $voucher_code, $discount_amount, $total_amount, $cart_items, $initial_status = 'Chờ xác nhận', &$out_order_id = null, $shipping_fee = 0) {
     global $conn;
     connect_db();
 
     if (!in_array($initial_status, get_allowed_order_statuses(), true)) {
-        $initial_status = 'Đã đặt';
+        $initial_status = 'Chờ xác nhận';
     }
-    $order_code = 'DF' . random_int(100000, 999999);
+    $clean_method = normalize_payment_method($payment_method);
     $discount_int = (int)$discount_amount;
+    $shipping_int = max(0, (int)$shipping_fee);
     $total_int = (int)$total_amount;
 
     mysqli_begin_transaction($conn);
     try {
+        if (empty($cart_items) || !is_array($cart_items)) {
+            throw new Exception('Giỏ hàng đang trống.');
+        }
+
+        $order_code = 'DF' . random_int(100000, 999999);
+        for ($retry = 0; $retry < 5; $retry++) {
+            $chk_stmt = mysqli_prepare($conn, 'SELECT order_id FROM tb_orders WHERE order_code = ? LIMIT 1');
+            mysqli_stmt_bind_param($chk_stmt, 's', $order_code);
+            mysqli_stmt_execute($chk_stmt);
+            $chk_res = mysqli_stmt_get_result($chk_stmt);
+            $exists = ($chk_res && mysqli_fetch_assoc($chk_res));
+            mysqli_stmt_close($chk_stmt);
+            if (!$exists) {
+                break;
+            }
+            $order_code = 'DF' . random_int(100000, 999999);
+        }
+
         if ($user_id === null) {
-            $stmt = mysqli_prepare($conn, 'INSERT INTO tb_orders (order_code, user_id, customer_name, customer_phone, customer_address, order_note, payment_method, voucher_code, discount_amount, total_amount, order_status) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-            mysqli_stmt_bind_param($stmt, 'sssssssiis', $order_code, $customer_name, $customer_phone, $customer_address, $order_note, $payment_method, $voucher_code, $discount_int, $total_int, $initial_status);
+            $stmt = mysqli_prepare($conn, 'INSERT INTO tb_orders (order_code, user_id, customer_name, customer_phone, customer_address, order_note, payment_method, voucher_code, discount_amount, shipping_fee, total_amount, order_status) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+            mysqli_stmt_bind_param($stmt, 'sssssssiiis', $order_code, $customer_name, $customer_phone, $customer_address, $order_note, $clean_method, $voucher_code, $discount_int, $shipping_int, $total_int, $initial_status);
         } else {
             $uid = (int)$user_id;
-            $stmt = mysqli_prepare($conn, 'INSERT INTO tb_orders (order_code, user_id, customer_name, customer_phone, customer_address, order_note, payment_method, voucher_code, discount_amount, total_amount, order_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-            mysqli_stmt_bind_param($stmt, 'sissssssiis', $order_code, $uid, $customer_name, $customer_phone, $customer_address, $order_note, $payment_method, $voucher_code, $discount_int, $total_int, $initial_status);
+            $stmt = mysqli_prepare($conn, 'INSERT INTO tb_orders (order_code, user_id, customer_name, customer_phone, customer_address, order_note, payment_method, voucher_code, discount_amount, shipping_fee, total_amount, order_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+            mysqli_stmt_bind_param($stmt, 'sissssssiiis', $order_code, $uid, $customer_name, $customer_phone, $customer_address, $order_note, $clean_method, $voucher_code, $discount_int, $shipping_int, $total_int, $initial_status);
         }
         if (!$stmt || !mysqli_stmt_execute($stmt)) {
             throw new Exception('Không thể tạo đơn hàng.');
@@ -43,22 +78,37 @@ function create_order($user_id, $customer_name, $customer_phone, $customer_addre
         $order_id = (int)mysqli_insert_id($conn);
         mysqli_stmt_close($stmt);
 
+        $food_stmt = mysqli_prepare($conn, 'SELECT * FROM tb_foods WHERE food_id = ? LIMIT 1');
         $item_stmt = mysqli_prepare($conn, 'INSERT INTO tb_order_items (order_id, food_id, food_name, food_option, price, quantity) VALUES (?, ?, ?, ?, ?, ?)');
-        if (!$item_stmt) {
+        if (!$food_stmt || !$item_stmt) {
             throw new Exception('Không thể lưu chi tiết đơn hàng.');
         }
         foreach ($cart_items as $item) {
             $fid = (int)($item['food_id'] ?? ($item['id'] ?? 0));
-            $fname = (string)($item['food_name'] ?? ($item['name'] ?? ''));
             $fopt = (string)($item['food_option'] ?? ($item['option'] ?? ''));
-            $fprice = (int)$item['price'];
-            $fqty = (int)$item['quantity'];
+            $fqty = max(1, (int)($item['quantity'] ?? 1));
+
+            mysqli_stmt_bind_param($food_stmt, 'i', $fid);
+            mysqli_stmt_execute($food_stmt);
+            $fres = mysqli_stmt_get_result($food_stmt);
+            $db_food = $fres ? mysqli_fetch_assoc($fres) : null;
+            if (!$db_food || ($db_food['status'] ?? 'active') !== 'active' || (int)($db_food['is_available'] ?? 1) !== 1) {
+                mysqli_stmt_close($food_stmt);
+                mysqli_stmt_close($item_stmt);
+                throw new Exception('Một số món trong giỏ hiện đã hết hoặc ngừng bán.');
+            }
+            $resolved = resolve_food_option_price($db_food, $fopt);
+            $fname = (string)$db_food['food_name'];
+            $fprice = (int)$resolved['price'];
+
             mysqli_stmt_bind_param($item_stmt, 'iissii', $order_id, $fid, $fname, $fopt, $fprice, $fqty);
             if (!mysqli_stmt_execute($item_stmt)) {
+                mysqli_stmt_close($food_stmt);
                 mysqli_stmt_close($item_stmt);
                 throw new Exception('Không thể lưu món trong đơn hàng.');
             }
         }
+        mysqli_stmt_close($food_stmt);
         mysqli_stmt_close($item_stmt);
         mysqli_commit($conn);
         $out_order_id = $order_id;
@@ -83,6 +133,25 @@ function get_order_by_code($order_code) {
     $row = $res ? mysqli_fetch_assoc($res) : null;
     mysqli_stmt_close($stmt);
     return $row;
+}
+
+function can_access_lookup_record($row, $phone_field, $code_field, $submitted_phone, $session_codes = []) {
+    if (empty($row) || !is_array($row)) {
+        return false;
+    }
+    if (is_admin()) {
+        return true;
+    }
+    if (is_logged_in() && !empty($row['user_id']) && (int)$row['user_id'] === (int)$_SESSION['user']['user_id']) {
+        return true;
+    }
+    $code = (string)($row[$code_field] ?? '');
+    if ($code !== '' && in_array($code, (array)$session_codes, true)) {
+        return true;
+    }
+    $clean_input = normalize_vn_phone((string)$submitted_phone);
+    $record_phone = normalize_vn_phone((string)($row[$phone_field] ?? ''));
+    return $clean_input !== '' && $record_phone !== '' && $clean_input === $record_phone;
 }
 
 function get_order_by_id($order_id) {
@@ -224,21 +293,107 @@ function get_all_orders($status_filter = 'all', $search = '') {
     return $rows;
 }
 
-function update_order_status($order_id, $new_status) {
+function update_order_status($order_id, $new_status, &$err = '') {
     global $conn;
     connect_db();
     if (!in_array($new_status, get_allowed_order_statuses(), true)) {
+        $err = 'Trạng thái đơn hàng không hợp lệ.';
         return false;
     }
     $oid = (int)$order_id;
-    $stmt = mysqli_prepare($conn, 'UPDATE tb_orders SET order_status = ? WHERE order_id = ?');
-    if (!$stmt) {
+    $cur_stmt = mysqli_prepare($conn, 'SELECT order_status FROM tb_orders WHERE order_id = ? LIMIT 1');
+    if (!$cur_stmt) {
+        $err = 'Lỗi hệ thống khi kiểm tra đơn hàng.';
         return false;
     }
-    mysqli_stmt_bind_param($stmt, 'si', $new_status, $oid);
+    mysqli_stmt_bind_param($cur_stmt, 'i', $oid);
+    mysqli_stmt_execute($cur_stmt);
+    $res = mysqli_stmt_get_result($cur_stmt);
+    $row = $res ? mysqli_fetch_assoc($res) : null;
+    mysqli_stmt_close($cur_stmt);
+    if (!$row) {
+        $err = 'Không tìm thấy đơn hàng.';
+        return false;
+    }
+    $current = $row['order_status'];
+    if ($current === $new_status) {
+        $err = 'Đơn hàng hiện đang ở trạng thái "' . $current . '".';
+        return false;
+    }
+    if (!in_array($new_status, get_next_order_statuses($current), true)) {
+        $err = 'Không thể chuyển ngược trạng thái đơn hàng từ "' . $current . '" sang "' . $new_status . '".';
+        return false;
+    }
+
+    $stmt = mysqli_prepare($conn, 'UPDATE tb_orders SET order_status = ? WHERE order_id = ? AND order_status = ?');
+    if (!$stmt) {
+        $err = 'Lỗi cập nhật trạng thái đơn hàng.';
+        return false;
+    }
+    mysqli_stmt_bind_param($stmt, 'sis', $new_status, $oid, $current);
     $ok = mysqli_stmt_execute($stmt);
+    $affected = $ok ? mysqli_stmt_affected_rows($stmt) : 0;
     mysqli_stmt_close($stmt);
-    return $ok;
+    if (!$ok || $affected <= 0) {
+        $err = 'Trạng thái đơn hàng đã thay đổi trước đó hoặc không có bản ghi nào được cập nhật.';
+        return false;
+    }
+    return true;
+}
+
+function cancel_order_by_customer($order_id, $user_id = null, $guest_codes = [], &$err = '') {
+    global $conn;
+    connect_db();
+    $oid = (int)$order_id;
+    if ($oid <= 0) {
+        $err = 'Mã đơn hàng không hợp lệ.';
+        return false;
+    }
+    mysqli_begin_transaction($conn);
+    try {
+        $stmt = mysqli_prepare($conn, 'SELECT * FROM tb_orders WHERE order_id = ? LIMIT 1 FOR UPDATE');
+        mysqli_stmt_bind_param($stmt, 'i', $oid);
+        mysqli_stmt_execute($stmt);
+        $res = mysqli_stmt_get_result($stmt);
+        $order = $res ? mysqli_fetch_assoc($res) : null;
+        mysqli_stmt_close($stmt);
+
+        if (!$order) {
+            throw new Exception('Không tìm thấy đơn hàng cần hủy.');
+        }
+
+        $is_owner = false;
+        if ($user_id !== null && $order['user_id'] !== null && (int)$order['user_id'] === (int)$user_id) {
+            $is_owner = true;
+        } elseif (!empty($guest_codes) && in_array($order['order_code'], (array)$guest_codes, true)) {
+            $is_owner = true;
+        }
+        if (!$is_owner) {
+            throw new Exception('Bạn không có quyền hủy đơn hàng này.');
+        }
+
+        $cancelable = ['Chờ xác nhận', 'Đã đặt', 'Chờ xác nhận QR'];
+        if (!in_array($order['order_status'], $cancelable, true)) {
+            throw new Exception('Chỉ có thể hủy đơn khi đơn đang ở trạng thái "Chờ xác nhận". Đơn hiện ở trạng thái "' . $order['order_status'] . '".');
+        }
+
+        $upd = mysqli_prepare($conn, "UPDATE tb_orders SET order_status = 'Đã hủy' WHERE order_id = ? AND order_status = ?");
+        mysqli_stmt_bind_param($upd, 'is', $oid, $order['order_status']);
+        mysqli_stmt_execute($upd);
+        $affected = mysqli_stmt_affected_rows($upd);
+        mysqli_stmt_close($upd);
+
+        if ($affected <= 0) {
+            throw new Exception('Không thể hủy đơn hàng vào lúc này.');
+        }
+
+        mysqli_commit($conn);
+        return true;
+    } catch (Exception $e) {
+        mysqli_rollback($conn);
+        $err = $e->getMessage();
+        return false;
+    }
 }
 
 function get_catering_badge_class($status) {
@@ -253,81 +408,203 @@ function get_catering_badge_class($status) {
     return $map[$status] ?? 'badge-user';
 }
 
-function calculate_cart_totals() {
+function get_next_catering_statuses($current_status) {
+    $current = trim((string)$current_status);
+    $transitions = [
+        'Đã đặt cọc' => ['Đã đặt cọc', 'Đã xác nhận', 'Đang chuẩn bị', 'Đang phục vụ', 'Hoàn thành', 'Đã hủy'],
+        'Đã xác nhận' => ['Đã xác nhận', 'Đang chuẩn bị', 'Đang phục vụ', 'Hoàn thành', 'Đã hủy'],
+        'Đang chuẩn bị' => ['Đang chuẩn bị', 'Đang phục vụ', 'Hoàn thành', 'Đã hủy'],
+        'Đang phục vụ' => ['Đang phục vụ', 'Hoàn thành', 'Đã hủy'],
+        'Hoàn thành' => ['Hoàn thành'],
+        'Đã hủy' => ['Đã hủy']
+    ];
+    return $transitions[$current] ?? get_allowed_catering_statuses();
+}
+
+function sync_cart_with_db() {
+    global $conn;
+    $notices = [];
+    if (empty($_SESSION['cart']) || !is_array($_SESSION['cart'])) {
+        return $notices;
+    }
+    connect_db();
+
+    $stmt = mysqli_prepare($conn, 'SELECT * FROM tb_foods WHERE food_id = ? LIMIT 1');
+    if (!$stmt) {
+        return $notices;
+    }
+
+    foreach ($_SESSION['cart'] as $key => $item) {
+        $fid = (int)($item['food_id'] ?? ($item['id'] ?? 0));
+        if ($fid <= 0) {
+            unset($_SESSION['cart'][$key]);
+            continue;
+        }
+        mysqli_stmt_bind_param($stmt, 'i', $fid);
+        mysqli_stmt_execute($stmt);
+        $res = mysqli_stmt_get_result($stmt);
+        $db_food = $res ? mysqli_fetch_assoc($res) : null;
+
+        if (!$db_food || ($db_food['status'] ?? 'active') !== 'active' || (int)($db_food['is_available'] ?? 1) !== 1) {
+            $old_name = (string)($item['food_name'] ?? 'Món ăn');
+            unset($_SESSION['cart'][$key]);
+            $notices[] = 'Món "' . $old_name . '" hiện đã hết hoặc ngừng bán nên đã được tự động gỡ khỏi giỏ hàng.';
+            continue;
+        }
+
+        $opt_str = (string)($item['food_option'] ?? ($item['option'] ?? ''));
+        $resolved = resolve_food_option_price($db_food, $opt_str);
+        $new_price = (int)$resolved['price'];
+        $old_price = (int)($item['price'] ?? 0);
+        if ($old_price !== $new_price) {
+            $notices[] = 'Giá món "' . $db_food['food_name'] . '" đã được đồng bộ từ ' . number_format($old_price, 0, ',', '.') . 'đ thành ' . number_format($new_price, 0, ',', '.') . 'đ theo thực đơn mới nhất.';
+        }
+
+        $_SESSION['cart'][$key]['food_name'] = $db_food['food_name'];
+        $_SESSION['cart'][$key]['price'] = $new_price;
+        $qty = max(1, min(99, (int)($item['quantity'] ?? 1)));
+        $_SESSION['cart'][$key]['quantity'] = $qty;
+    }
+    mysqli_stmt_close($stmt);
+    return $notices;
+}
+
+function calculate_cart_totals(&$sync_notices = []) {
+    $sync_notices = sync_cart_with_db();
     $cart = $_SESSION['cart'] ?? [];
     $subtotal = 0;
     foreach ($cart as $item) {
         $subtotal += (int)$item['price'] * (int)$item['quantity'];
     }
 
-    $member_discount = 0;
+    $potential_member_discount = 0;
+    $member_rank = 'Không hạng';
     if (isset($_SESSION['user'])) {
-        $rank = $_SESSION['user']['member_rank'] ?? 'Không hạng';
-        if ($rank === 'Bạc') {
-            $member_discount = (int)($subtotal * 0.05);
-        } elseif ($rank === 'Vàng') {
-            $member_discount = (int)($subtotal * 0.10);
-        } elseif ($rank === 'Kim Cương') {
-            $member_discount = (int)($subtotal * 0.15);
+        $member_rank = $_SESSION['user']['member_rank'] ?? 'Không hạng';
+        $rate = get_rank_discount_rate($member_rank);
+        if ($rate > 0) {
+            $potential_member_discount = (int)round($subtotal * $rate);
         }
     }
 
-    $voucher_code = $_SESSION['voucher'] ?? '';
-    $voucher_discount = 0;
+    $raw_voucher = strtoupper(trim((string)($_SESSION['voucher'] ?? '')));
+    $voucher_code = '';
+    $potential_voucher_discount = 0;
     $voucher_msg = '';
-    if ($voucher_code !== '' && $subtotal > 0) {
-        if ($voucher_code === 'DOOF10' && $subtotal >= 100000) {
-            $voucher_discount = (int)($subtotal * 0.10);
-            $voucher_msg = 'Áp dụng mã DOOF10 giảm 10% thành công!';
-        } elseif ($voucher_code === 'DOOF20' && $subtotal >= 150000) {
-            $voucher_discount = 20000;
-            $voucher_msg = 'Áp dụng mã DOOF20 giảm 20.000đ thành công!';
-        } elseif ($voucher_code === 'DOOF30' && $subtotal >= 250000) {
-            $voucher_discount = (int)($subtotal * 0.30);
-            $voucher_msg = 'Áp dụng mã DOOF30 giảm 30% thành công!';
+
+    if ($raw_voucher !== '') {
+        if ($subtotal <= 0) {
+            unset($_SESSION['voucher']);
+            $voucher_msg = 'Giỏ hàng trống, mã giảm giá đã được gỡ.';
         } else {
-            $voucher_msg = 'Mã không hợp lệ hoặc đơn hàng chưa đủ điều kiện.';
+            $vouchers = get_voucher_definitions();
+            if (!isset($vouchers[$raw_voucher])) {
+                unset($_SESSION['voucher']);
+                $voucher_msg = 'Mã giảm giá "' . $raw_voucher . '" không hợp lệ.';
+            } else {
+                $v = $vouchers[$raw_voucher];
+                if (!empty($v['expires_at']) && date('Y-m-d') > $v['expires_at']) {
+                    unset($_SESSION['voucher']);
+                    $voucher_msg = 'Mã giảm giá "' . $raw_voucher . '" đã hết hạn sử dụng.';
+                } elseif ($subtotal < (int)$v['min_subtotal']) {
+                    unset($_SESSION['voucher']);
+                    $voucher_msg = 'Đơn hàng tối thiểu ' . number_format((int)$v['min_subtotal'], 0, ',', '.') . 'đ mới đủ điều kiện áp mã "' . $raw_voucher . '".';
+                } else {
+                    $voucher_code = $raw_voucher;
+                    if ($v['type'] === 'percent') {
+                        $potential_voucher_discount = (int)round($subtotal * ($v['value'] / 100));
+                    } else {
+                        $potential_voucher_discount = (int)$v['value'];
+                    }
+                    $voucher_msg = 'Mã ' . $raw_voucher . ' hợp lệ (' . $v['label'] . ').';
+                }
+            }
         }
     }
 
-    $total_discount = $member_discount + $voucher_discount;
-    $total = max(0, $subtotal - $total_discount);
+    $member_discount = 0;
+    $voucher_discount = 0;
+    $applied_voucher_code = '';
+    $discount_note = '';
+
+    if ($potential_member_discount > 0 && $potential_voucher_discount > 0) {
+        if ($potential_voucher_discount > $potential_member_discount) {
+            $voucher_discount = $potential_voucher_discount;
+            $applied_voucher_code = $voucher_code;
+            $discount_note = 'Không cộng dồn ưu đãi: hệ thống chọn mã ' . $voucher_code . ' (-' . number_format($voucher_discount, 0, ',', '.') . 'đ) vì cao hơn ưu đãi hạng ' . $member_rank . ' (-' . number_format($potential_member_discount, 0, ',', '.') . 'đ).';
+        } else {
+            $member_discount = $potential_member_discount;
+            $applied_voucher_code = '';
+            $voucher_msg = 'Ưu đãi hạng ' . $member_rank . ' (-' . number_format($member_discount, 0, ',', '.') . 'đ) tốt hơn hoặc bằng mã ' . $voucher_code . ', nên hệ thống giữ ưu đãi hạng thành viên.';
+            $discount_note = $voucher_msg;
+        }
+    } elseif ($potential_voucher_discount > 0) {
+        $voucher_discount = $potential_voucher_discount;
+        $applied_voucher_code = $voucher_code;
+    } elseif ($potential_member_discount > 0) {
+        $member_discount = $potential_member_discount;
+    }
+
+    $free_ship_threshold = 150000;
+    $shipping_fee = ($subtotal <= 0 || $subtotal >= $free_ship_threshold) ? 0 : 15000;
+
+    $total_discount = min($subtotal, $member_discount + $voucher_discount);
+    $total = max(0, $subtotal - $total_discount) + $shipping_fee;
 
     return [
         'subtotal' => $subtotal,
         'member_discount' => $member_discount,
-        'voucher_code' => $voucher_code,
+        'voucher_code' => $applied_voucher_code,
         'voucher_discount' => $voucher_discount,
         'voucher_msg' => $voucher_msg,
+        'discount_note' => $discount_note,
         'total_discount' => $total_discount,
-        'total' => $total
+        'shipping_fee' => $shipping_fee,
+        'free_ship_threshold' => $free_ship_threshold,
+        'total' => $total,
+        'sync_notices' => $sync_notices
     ];
 }
 
-function add_catering($fullname, $phone, $service_type, $meal_quantity, $serve_date, $location, $note, $user_id = null, $payment_method = 'Chuyển khoản QR', &$out_catering_id = null) {
+function add_catering($fullname, $phone, $service_type, $meal_quantity, $serve_date, $location, $note, $user_id = null, $payment_method = 'QR', &$out_catering_id = null, $serve_time = '11:00', $member_rank = 'Không hạng') {
     global $conn;
     connect_db();
     $qty = (int)$meal_quantity;
-    $pricing = calculate_catering_pricing($service_type, $qty);
+    $pricing = calculate_catering_pricing($service_type, $qty, $member_rank);
     $unit_price = (int)$pricing['unit_price'];
+    $discount_amount = (int)$pricing['discount_amount'];
     $estimated_total = (int)$pricing['estimated_total'];
     $deposit_amount = (int)$pricing['deposit_amount'];
+    $clean_method = normalize_payment_method($payment_method);
+    $clean_time = trim((string)$serve_time) !== '' ? trim((string)$serve_time) : '11:00';
     $catering_code = 'TC' . random_int(100000, 999999);
+    for ($retry = 0; $retry < 5; $retry++) {
+        $chk_stmt = mysqli_prepare($conn, 'SELECT catering_id FROM tb_catering WHERE catering_code = ? LIMIT 1');
+        mysqli_stmt_bind_param($chk_stmt, 's', $catering_code);
+        mysqli_stmt_execute($chk_stmt);
+        $chk_res = mysqli_stmt_get_result($chk_stmt);
+        $exists = ($chk_res && mysqli_fetch_assoc($chk_res));
+        mysqli_stmt_close($chk_stmt);
+        if (!$exists) {
+            break;
+        }
+        $catering_code = 'TC' . random_int(100000, 999999);
+    }
     $status = 'Đã đặt cọc';
 
     if ($user_id === null) {
-        $stmt = mysqli_prepare($conn, 'INSERT INTO tb_catering (catering_code, user_id, fullname, phone, service_type, meal_quantity, unit_price, estimated_total, deposit_amount, payment_method, catering_status, serve_date, location, note) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $stmt = mysqli_prepare($conn, 'INSERT INTO tb_catering (catering_code, user_id, fullname, phone, service_type, meal_quantity, unit_price, discount_amount, estimated_total, deposit_amount, payment_method, catering_status, serve_date, serve_time, location, note) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
         if (!$stmt) {
             return false;
         }
-        mysqli_stmt_bind_param($stmt, 'ssssiiiisssss', $catering_code, $fullname, $phone, $service_type, $qty, $unit_price, $estimated_total, $deposit_amount, $payment_method, $status, $serve_date, $location, $note);
+        mysqli_stmt_bind_param($stmt, 'ssssiiiiissssss', $catering_code, $fullname, $phone, $service_type, $qty, $unit_price, $discount_amount, $estimated_total, $deposit_amount, $clean_method, $status, $serve_date, $clean_time, $location, $note);
     } else {
         $uid = (int)$user_id;
-        $stmt = mysqli_prepare($conn, 'INSERT INTO tb_catering (catering_code, user_id, fullname, phone, service_type, meal_quantity, unit_price, estimated_total, deposit_amount, payment_method, catering_status, serve_date, location, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $stmt = mysqli_prepare($conn, 'INSERT INTO tb_catering (catering_code, user_id, fullname, phone, service_type, meal_quantity, unit_price, discount_amount, estimated_total, deposit_amount, payment_method, catering_status, serve_date, serve_time, location, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
         if (!$stmt) {
             return false;
         }
-        mysqli_stmt_bind_param($stmt, 'sisssiiiisssss', $catering_code, $uid, $fullname, $phone, $service_type, $qty, $unit_price, $estimated_total, $deposit_amount, $payment_method, $status, $serve_date, $location, $note);
+        mysqli_stmt_bind_param($stmt, 'sisssiiiiissssss', $catering_code, $uid, $fullname, $phone, $service_type, $qty, $unit_price, $discount_amount, $estimated_total, $deposit_amount, $clean_method, $status, $serve_date, $clean_time, $location, $note);
     }
 
     $ok = mysqli_stmt_execute($stmt);
@@ -405,21 +682,52 @@ function get_caterings_by_codes($codes) {
     return $rows;
 }
 
-function update_catering_status($catering_id, $new_status) {
+function update_catering_status($catering_id, $new_status, &$err = '') {
     global $conn;
     connect_db();
     if (!in_array($new_status, get_allowed_catering_statuses(), true)) {
+        $err = 'Trạng thái đơn đặt tiệc không hợp lệ.';
         return false;
     }
     $cid = (int)$catering_id;
-    $stmt = mysqli_prepare($conn, 'UPDATE tb_catering SET catering_status = ? WHERE catering_id = ?');
-    if (!$stmt) {
+    $cur_stmt = mysqli_prepare($conn, 'SELECT catering_status FROM tb_catering WHERE catering_id = ? LIMIT 1');
+    if (!$cur_stmt) {
+        $err = 'Lỗi kiểm tra trạng thái đơn đặt tiệc.';
         return false;
     }
-    mysqli_stmt_bind_param($stmt, 'si', $new_status, $cid);
+    mysqli_stmt_bind_param($cur_stmt, 'i', $cid);
+    mysqli_stmt_execute($cur_stmt);
+    $res = mysqli_stmt_get_result($cur_stmt);
+    $row = $res ? mysqli_fetch_assoc($res) : null;
+    mysqli_stmt_close($cur_stmt);
+    if (!$row) {
+        $err = 'Không tìm thấy đơn đặt tiệc.';
+        return false;
+    }
+    $current = $row['catering_status'];
+    if ($current === $new_status) {
+        $err = 'Đơn đặt tiệc đang ở trạng thái "' . $current . '".';
+        return false;
+    }
+    if (!in_array($new_status, get_next_catering_statuses($current), true)) {
+        $err = 'Không thể chuyển ngược trạng thái đơn tiệc từ "' . $current . '" sang "' . $new_status . '".';
+        return false;
+    }
+
+    $stmt = mysqli_prepare($conn, 'UPDATE tb_catering SET catering_status = ? WHERE catering_id = ? AND catering_status = ?');
+    if (!$stmt) {
+        $err = 'Lỗi cập nhật trạng thái đơn đặt tiệc.';
+        return false;
+    }
+    mysqli_stmt_bind_param($stmt, 'sis', $new_status, $cid, $current);
     $ok = mysqli_stmt_execute($stmt);
+    $affected = $ok ? mysqli_stmt_affected_rows($stmt) : 0;
     mysqli_stmt_close($stmt);
-    return $ok;
+    if (!$ok || $affected <= 0) {
+        $err = 'Không thể cập nhật trạng thái đơn đặt tiệc.';
+        return false;
+    }
+    return true;
 }
 
 function get_all_catering() {
@@ -441,6 +749,7 @@ function create_payment_code_request($request_type, $payment_method, $user_id, $
     $token = bin2hex(random_bytes(16));
     $verify_code = str_pad((string)random_int(0, 999999), 6, '0', STR_PAD_LEFT);
     $amt = (int)$amount;
+    $clean_method = normalize_payment_method($payment_method);
     if ($reference_code === '') {
         $reference_code = 'PAY-' . strtoupper(substr($token, 0, 8));
     }
@@ -450,7 +759,7 @@ function create_payment_code_request($request_type, $payment_method, $user_id, $
     if (!$stmt) {
         return false;
     }
-    mysqli_stmt_bind_param($stmt, 'ssssisssssi', $token, $verify_code, $request_type, $payment_method, $uid_val, $reference_code, $customer_name, $customer_phone, $customer_email, $target_rank, $amt);
+    mysqli_stmt_bind_param($stmt, 'ssssisssssi', $token, $verify_code, $request_type, $clean_method, $uid_val, $reference_code, $customer_name, $customer_phone, $customer_email, $target_rank, $amt);
     $ok = mysqli_stmt_execute($stmt);
     $req_id = $ok ? (int)mysqli_insert_id($conn) : 0;
     mysqli_stmt_close($stmt);
@@ -475,7 +784,7 @@ function create_payment_code_request($request_type, $payment_method, $user_id, $
         . '<div style="font-size:28px;font-weight:700;letter-spacing:6px;background:#fff1ee;color:#ee4d2d;border:2px dashed #ee4d2d;display:inline-block;padding:12px 22px;border-radius:8px;">' . htmlspecialchars($verify_code) . '</div>'
         . '<ul>'
         . '<li><strong>Loại giao dịch:</strong> ' . htmlspecialchars($type_label) . '</li>'
-        . '<li><strong>Phương thức:</strong> ' . htmlspecialchars($payment_method) . '</li>'
+        . '<li><strong>Phương thức:</strong> ' . htmlspecialchars(format_payment_method($clean_method)) . '</li>'
         . '<li><strong>Mã tham chiếu:</strong> ' . htmlspecialchars($reference_code) . '</li>'
         . '<li><strong>Khách hàng:</strong> ' . htmlspecialchars($customer_name ?: 'Khách hàng') . '</li>'
         . '<li><strong>Số điện thoại:</strong> ' . htmlspecialchars($customer_phone ?: 'Không có') . '</li>'
@@ -494,12 +803,12 @@ function create_payment_code_request($request_type, $payment_method, $user_id, $
         'verify_code' => $verify_code,
         'reference_code' => $reference_code,
         'amount' => $amt,
-        'payment_method' => $payment_method,
+        'payment_method' => $clean_method,
         'mail' => $mail_res
     ];
 }
 
-function verify_and_consume_payment_code($request_type, $verify_code, $expected_amount, $expected_rank = '', $preferred_req_id = 0, $link_order_id = null, $link_catering_id = null, $link_user_id = null, $final_ref_code = '', &$err = '') {
+function validate_payment_code_only($request_type, $verify_code, $expected_amount, $expected_rank = '', $preferred_req_id = 0, $current_user_id = null, &$err = '') {
     global $conn;
     connect_db();
 
@@ -509,33 +818,114 @@ function verify_and_consume_payment_code($request_type, $verify_code, $expected_
         return false;
     }
     $clean_code = $code_check['value'];
+    $pid = (int)$preferred_req_id;
 
     mysqli_begin_transaction($conn);
     try {
-        if ((int)$preferred_req_id > 0) {
-            $pid = (int)$preferred_req_id;
-            $stmt = mysqli_prepare($conn, "SELECT * FROM tb_qr_requests WHERE request_id = ? AND request_type = ? AND verify_code = ? AND status = 'pending' LIMIT 1 FOR UPDATE");
-            mysqli_stmt_bind_param($stmt, 'iss', $pid, $request_type, $clean_code);
+        if ($current_user_id !== null) {
+            $uid = (int)$current_user_id;
+            if ($pid > 0) {
+                $stmt = mysqli_prepare($conn, "SELECT * FROM tb_qr_requests WHERE request_id = ? AND user_id = ? AND request_type = ? AND status = 'pending' LIMIT 1 FOR UPDATE");
+                mysqli_stmt_bind_param($stmt, 'iis', $pid, $uid, $request_type);
+            } else {
+                $stmt = mysqli_prepare($conn, "SELECT * FROM tb_qr_requests WHERE user_id = ? AND request_type = ? AND status = 'pending' ORDER BY request_id DESC LIMIT 1 FOR UPDATE");
+                mysqli_stmt_bind_param($stmt, 'is', $uid, $request_type);
+            }
         } else {
-            $stmt = mysqli_prepare($conn, "SELECT * FROM tb_qr_requests WHERE request_type = ? AND verify_code = ? AND status = 'pending' ORDER BY request_id DESC LIMIT 1 FOR UPDATE");
-            mysqli_stmt_bind_param($stmt, 'ss', $request_type, $clean_code);
+            if ($pid <= 0) {
+                throw new Exception('Vui lòng bấm nút gửi mã xác nhận trước khi nhập mã 6 số.');
+            }
+            $stmt = mysqli_prepare($conn, "SELECT * FROM tb_qr_requests WHERE request_id = ? AND user_id IS NULL AND request_type = ? AND status = 'pending' LIMIT 1 FOR UPDATE");
+            mysqli_stmt_bind_param($stmt, 'is', $pid, $request_type);
         }
+
         mysqli_stmt_execute($stmt);
         $res = mysqli_stmt_get_result($stmt);
         $req = $res ? mysqli_fetch_assoc($res) : null;
         mysqli_stmt_close($stmt);
 
         if (!$req) {
-            throw new Exception('Mã xác nhận thanh toán không đúng, không khớp loại giao dịch hoặc đã được sử dụng.');
+            throw new Exception('Không tìm thấy mã xác nhận thanh toán hợp lệ cho phiên giao dịch hiện tại. Vui lòng bấm gửi mã mới.');
         }
+
         if (!empty($req['expires_at']) && strtotime($req['expires_at']) < time()) {
-            throw new Exception('Mã xác nhận đã hết hạn (quá 15 phút). Vui lòng bấm gửi lại mã mới.');
+            $exp_upd = mysqli_prepare($conn, "UPDATE tb_qr_requests SET status = 'expired', admin_note = 'Hết hạn 15 phút', processed_at = NOW() WHERE request_id = ?");
+            mysqli_stmt_bind_param($exp_upd, 'i', $req['request_id']);
+            mysqli_stmt_execute($exp_upd);
+            mysqli_stmt_close($exp_upd);
+            mysqli_commit($conn);
+            $err = 'Mã xác nhận đã hết hạn (quá 15 phút). Vui lòng bấm gửi lại mã mới.';
+            return false;
         }
+
+        $attempts = (int)($req['attempt_count'] ?? 0);
+        if ($attempts >= 5) {
+            $lock_upd = mysqli_prepare($conn, "UPDATE tb_qr_requests SET status = 'rejected', admin_note = 'Nhập sai OTP quá 5 lần', processed_at = NOW() WHERE request_id = ?");
+            mysqli_stmt_bind_param($lock_upd, 'i', $req['request_id']);
+            mysqli_stmt_execute($lock_upd);
+            mysqli_stmt_close($lock_upd);
+            mysqli_commit($conn);
+            $err = 'Bạn đã nhập sai mã OTP quá 5 lần. Vui lòng bấm gửi lại mã xác nhận mới.';
+            return false;
+        }
+
+        if ($req['verify_code'] !== $clean_code) {
+            $new_attempts = $attempts + 1;
+            if ($new_attempts >= 5) {
+                $bad_upd = mysqli_prepare($conn, "UPDATE tb_qr_requests SET attempt_count = ?, status = 'rejected', admin_note = 'Nhập sai OTP quá 5 lần', processed_at = NOW() WHERE request_id = ?");
+                mysqli_stmt_bind_param($bad_upd, 'ii', $new_attempts, $req['request_id']);
+                mysqli_stmt_execute($bad_upd);
+                mysqli_stmt_close($bad_upd);
+                mysqli_commit($conn);
+                $err = 'Mã xác nhận không đúng (đã sai 5/5 lần). Vui lòng bấm gửi lại mã mới.';
+            } else {
+                $bad_upd = mysqli_prepare($conn, 'UPDATE tb_qr_requests SET attempt_count = ? WHERE request_id = ?');
+                mysqli_stmt_bind_param($bad_upd, 'ii', $new_attempts, $req['request_id']);
+                mysqli_stmt_execute($bad_upd);
+                mysqli_stmt_close($bad_upd);
+                mysqli_commit($conn);
+                $left = 5 - $new_attempts;
+                $err = 'Mã xác nhận không đúng (còn ' . $left . ' lần thử).';
+            }
+            return false;
+        }
+
         if ((int)$req['amount'] !== (int)$expected_amount) {
-            throw new Exception('Số tiền thanh toán đã thay đổi so với lúc tạo mã (' . number_format((int)$req['amount'], 0, ',', '.') . 'đ). Vui lòng bấm gửi lại mã mới.');
+            throw new Exception('Số tiền thanh toán đã thay đổi (' . number_format((int)$expected_amount, 0, ',', '.') . 'đ khác ' . number_format((int)$req['amount'], 0, ',', '.') . 'đ). Vui lòng bấm gửi lại mã mới.');
         }
         if ($expected_rank !== '' && $req['target_rank'] !== $expected_rank) {
             throw new Exception('Hạng thành viên không khớp với mã xác nhận đã tạo.');
+        }
+
+        mysqli_commit($conn);
+        return $req;
+    } catch (Exception $e) {
+        mysqli_rollback($conn);
+        $err = $e->getMessage();
+        return false;
+    }
+}
+
+function consume_payment_code_by_id($request_id, $link_order_id = null, $link_catering_id = null, $link_user_id = null, $final_ref_code = '', &$err = '') {
+    global $conn;
+    connect_db();
+    $rid = (int)$request_id;
+    if ($rid <= 0) {
+        $err = 'Mã yêu cầu thanh toán không hợp lệ.';
+        return false;
+    }
+
+    mysqli_begin_transaction($conn);
+    try {
+        $stmt = mysqli_prepare($conn, "SELECT * FROM tb_qr_requests WHERE request_id = ? AND status = 'pending' LIMIT 1 FOR UPDATE");
+        mysqli_stmt_bind_param($stmt, 'i', $rid);
+        mysqli_stmt_execute($stmt);
+        $res = mysqli_stmt_get_result($stmt);
+        $req = $res ? mysqli_fetch_assoc($res) : null;
+        mysqli_stmt_close($stmt);
+
+        if (!$req) {
+            throw new Exception('Mã xác nhận không còn ở trạng thái chờ hoặc đã được sử dụng.');
         }
 
         $oid = $link_order_id !== null ? (int)$link_order_id : ($req['order_id'] !== null ? (int)$req['order_id'] : null);
@@ -544,9 +934,9 @@ function verify_and_consume_payment_code($request_type, $verify_code, $expected_
         $ref = $final_ref_code !== '' ? $final_ref_code : $req['reference_code'];
         $note = 'Khách hàng xác thực thành công bằng mã 6 số';
 
-        $upd = mysqli_prepare($conn, "UPDATE tb_qr_requests SET status = 'approved', order_id = ?, catering_id = ?, user_id = ?, reference_code = ?, admin_note = ?, processed_at = NOW() WHERE request_id = ?");
-        mysqli_stmt_bind_param($upd, 'iiissi', $oid, $cid, $uid, $ref, $note, $req['request_id']);
-        if (!mysqli_stmt_execute($upd)) {
+        $upd = mysqli_prepare($conn, "UPDATE tb_qr_requests SET status = 'approved', order_id = ?, catering_id = ?, user_id = ?, reference_code = ?, admin_note = ?, processed_at = NOW() WHERE request_id = ? AND status = 'pending'");
+        mysqli_stmt_bind_param($upd, 'iiissi', $oid, $cid, $uid, $ref, $note, $rid);
+        if (!mysqli_stmt_execute($upd) || mysqli_stmt_affected_rows($upd) <= 0) {
             mysqli_stmt_close($upd);
             throw new Exception('Không thể hoàn tất xác thực mã thanh toán.');
         }
@@ -564,6 +954,18 @@ function verify_and_consume_payment_code($request_type, $verify_code, $expected_
         $err = $e->getMessage();
         return false;
     }
+}
+
+function verify_and_consume_payment_code($request_type, $verify_code, $expected_amount, $expected_rank = '', $preferred_req_id = 0, $link_order_id = null, $link_catering_id = null, $link_user_id = null, $final_ref_code = '', &$err = '', $current_user_id = null) {
+    $actor_uid = $current_user_id;
+    if ($actor_uid === null && isset($_SESSION['user']['user_id'])) {
+        $actor_uid = (int)$_SESSION['user']['user_id'];
+    }
+    $valid_req = validate_payment_code_only($request_type, $verify_code, $expected_amount, $expected_rank, $preferred_req_id, $actor_uid, $err);
+    if (!$valid_req) {
+        return false;
+    }
+    return consume_payment_code_by_id($valid_req['request_id'], $link_order_id, $link_catering_id, $link_user_id, $final_ref_code, $err);
 }
 
 function create_qr_request($request_type, $user_id, $order_id, $reference_code, $customer_name, $customer_phone, $customer_email, $target_rank, $amount) {
@@ -682,24 +1084,43 @@ function approve_qr_request($token, $admin_note = '', &$err = '') {
         if ($req['status'] !== 'pending') {
             throw new Exception('Yêu cầu QR này đã được xử lý trước đó (' . $req['status'] . ').');
         }
+        if (!empty($req['expires_at']) && strtotime($req['expires_at']) < time()) {
+            throw new Exception('Yêu cầu thanh toán QR đã quá hạn (15 phút), không thể phê duyệt.');
+        }
 
         if ($req['request_type'] === 'order' && !empty($req['order_id'])) {
             $oid = (int)$req['order_id'];
-            $upd_order = mysqli_prepare($conn, "UPDATE tb_orders SET order_status = 'Đã đặt' WHERE order_id = ? AND order_status = 'Chờ xác nhận QR'");
+            $upd_order = mysqli_prepare($conn, "UPDATE tb_orders SET order_status = 'Chờ xác nhận' WHERE order_id = ? AND order_status = 'Chờ xác nhận QR'");
             mysqli_stmt_bind_param($upd_order, 'i', $oid);
             mysqli_stmt_execute($upd_order);
             mysqli_stmt_close($upd_order);
-        } elseif (in_array($req['request_type'], ['register_membership', 'upgrade_membership'], true) && !empty($req['user_id']) && !empty($req['target_rank'])) {
+        } elseif (in_array($req['request_type'], ['register_membership', 'upgrade_membership'], true)) {
+            if (empty($req['user_id'])) {
+                throw new Exception('Yêu cầu nâng cấp/đăng ký hạng thành viên không gắn với tài khoản hợp lệ.');
+            }
             $uid = (int)$req['user_id'];
             $rank = $req['target_rank'];
-            if (in_array($rank, get_allowed_ranks(), true)) {
-                $upd_rank = mysqli_prepare($conn, 'UPDATE users SET member_rank = ? WHERE user_id = ?');
-                mysqli_stmt_bind_param($upd_rank, 'si', $rank, $uid);
-                mysqli_stmt_execute($upd_rank);
-                mysqli_stmt_close($upd_rank);
-                if (isset($_SESSION['user']) && (int)$_SESSION['user']['user_id'] === $uid) {
-                    $_SESSION['user']['member_rank'] = $rank;
-                }
+            if (!in_array($rank, get_allowed_ranks(), true)) {
+                throw new Exception('Hạng thành viên mục tiêu không hợp lệ.');
+            }
+            $u_stmt = mysqli_prepare($conn, 'SELECT member_rank FROM users WHERE user_id = ? LIMIT 1 FOR UPDATE');
+            mysqli_stmt_bind_param($u_stmt, 'i', $uid);
+            mysqli_stmt_execute($u_stmt);
+            $u_res = mysqli_stmt_get_result($u_stmt);
+            $u_row = $u_res ? mysqli_fetch_assoc($u_res) : null;
+            mysqli_stmt_close($u_stmt);
+            if (!$u_row) {
+                throw new Exception('Không tìm thấy người dùng để cập nhật hạng.');
+            }
+            if (get_rank_level($u_row['member_rank'] ?? 'Không hạng') >= get_rank_level($rank)) {
+                throw new Exception('Tài khoản này đã đạt hạng "' . $u_row['member_rank'] . '" (cao hơn hoặc bằng "' . $rank . '"), không thể duyệt nâng cấp ngược.');
+            }
+            $upd_rank = mysqli_prepare($conn, 'UPDATE users SET member_rank = ? WHERE user_id = ?');
+            mysqli_stmt_bind_param($upd_rank, 'si', $rank, $uid);
+            mysqli_stmt_execute($upd_rank);
+            mysqli_stmt_close($upd_rank);
+            if (isset($_SESSION['user']) && (int)$_SESSION['user']['user_id'] === $uid) {
+                $_SESSION['user']['member_rank'] = $rank;
             }
         }
 

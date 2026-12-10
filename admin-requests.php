@@ -113,7 +113,7 @@ ob_start();
                                 </td>
                                 <td>
                                     <strong><?= htmlspecialchars($qr_type_labels[$qr['request_type']] ?? $qr['request_type']) ?></strong><br>
-                                    <span class="badge badge-placed"><?= htmlspecialchars($qr['payment_method'] ?: 'Chuyển khoản QR') ?></span>
+                                    <span class="badge badge-placed"><?= htmlspecialchars(format_payment_method($qr['payment_method'] ?: 'QR')) ?></span>
                                 </td>
                                 <td>
                                     <strong><?= htmlspecialchars($qr['reference_code'] ?: '-') ?></strong>
@@ -131,6 +131,8 @@ ob_start();
                                         <span class="badge badge-qr">Chờ khách nhập mã</span>
                                     <?php elseif ($qr['status'] === 'approved'): ?>
                                         <span class="badge badge-done">Đã xác thực</span>
+                                    <?php elseif ($qr['status'] === 'expired'): ?>
+                                        <span class="badge badge-locked">Hết hạn</span>
                                     <?php else: ?>
                                         <span class="badge badge-cancel">Đã hủy</span>
                                     <?php endif; ?>

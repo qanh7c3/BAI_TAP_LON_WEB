@@ -32,7 +32,7 @@ function refresh_session_user() {
     $row = $res ? mysqli_fetch_assoc($res) : null;
     mysqli_stmt_close($stmt);
 
-    if (!$row || ($row['status'] ?? 'active') === 'locked') {
+    if (!$row || in_array(($row['status'] ?? 'active'), ['locked', 'inactive'], true)) {
         unset($_SESSION['user']);
         return null;
     }
@@ -83,8 +83,11 @@ function login($username, $password, &$error_msg = '') {
     mysqli_stmt_close($stmt);
 
     if ($row && password_verify($password, $row['password'])) {
-        if (($row['status'] ?? 'active') === 'locked') {
-            $error_msg = 'Tài khoản này đang bị Admin tạm khóa. Vui lòng liên hệ quản trị viên.';
+        $st = $row['status'] ?? 'active';
+        if ($st === 'locked' || $st === 'inactive') {
+            $error_msg = ($st === 'inactive')
+                ? 'Tài khoản này đã ngừng hoạt động. Vui lòng liên hệ quản trị viên.'
+                : 'Tài khoản này đang bị Admin tạm khóa. Vui lòng liên hệ quản trị viên.';
             return false;
         }
         $_SESSION['user'] = [
@@ -213,6 +216,22 @@ function get_user_by_id($user_id) {
     return $row;
 }
 
+function verify_user_password($user_id, $plain_password) {
+    global $conn;
+    connect_db();
+    $uid = (int)$user_id;
+    $stmt = mysqli_prepare($conn, 'SELECT password FROM users WHERE user_id = ? LIMIT 1');
+    if (!$stmt) {
+        return false;
+    }
+    mysqli_stmt_bind_param($stmt, 'i', $uid);
+    mysqli_stmt_execute($stmt);
+    $res = mysqli_stmt_get_result($stmt);
+    $row = $res ? mysqli_fetch_assoc($res) : null;
+    mysqli_stmt_close($stmt);
+    return !empty($row['password']) && password_verify((string)$plain_password, $row['password']);
+}
+
 function get_user_by_username($username) {
     global $conn;
     connect_db();
@@ -264,7 +283,9 @@ function admin_update_user($user_id, $fullname, $phone, $email, $member_rank, $r
         $member_rank = 'Không hạng';
     }
     $role = ($role === 'admin') ? 'admin' : 'user';
-    $status = ($status === 'locked') ? 'locked' : 'active';
+    if (!in_array($status, ['active', 'locked', 'inactive'], true)) {
+        $status = 'active';
+    }
 
     $stmt = mysqli_prepare($conn, 'UPDATE users SET fullname = ?, phone = ?, email = ?, member_rank = ?, role = ?, status = ? WHERE user_id = ?');
     if (!$stmt) {
@@ -308,22 +329,31 @@ function admin_delete_user($user_id, &$err = '') {
         return false;
     }
     if ($target['role'] === 'admin') {
-        $res = mysqli_query($conn, "SELECT COUNT(*) AS c FROM users WHERE role = 'admin'");
+        $res = mysqli_query($conn, "SELECT COUNT(*) AS c FROM users WHERE role = 'admin' AND status = 'active'");
         $c = $res ? (int)mysqli_fetch_assoc($res)['c'] : 0;
-        if ($c <= 1) {
-            $err = 'Không thể xóa Admin duy nhất còn lại trong hệ thống.';
+        if ($c <= 1 && ($target['status'] ?? 'active') === 'active') {
+            $err = 'Không thể vô hiệu hóa Admin duy nhất đang hoạt động trong hệ thống.';
             return false;
         }
     }
-    $stmt = mysqli_prepare($conn, 'DELETE FROM users WHERE user_id = ?');
+    $stmt = mysqli_prepare($conn, "UPDATE users SET status = 'inactive' WHERE user_id = ?");
     if (!$stmt) {
-        $err = 'Lỗi xóa tài khoản.';
+        $err = 'Lỗi vô hiệu hóa tài khoản.';
         return false;
     }
     mysqli_stmt_bind_param($stmt, 'i', $uid);
     $ok = mysqli_stmt_execute($stmt);
+    $affected = $ok ? mysqli_stmt_affected_rows($stmt) : 0;
     mysqli_stmt_close($stmt);
-    return $ok;
+    if (!$ok) {
+        $err = 'Lỗi vô hiệu hóa tài khoản.';
+        return false;
+    }
+    if ($affected <= 0) {
+        $err = 'Tài khoản đã ở trạng thái ngừng hoạt động trước đó.';
+        return false;
+    }
+    return true;
 }
 
 function create_password_request($username_or_id, $email, $new_password_plain, $source = 'change', $reason = '', &$err = '') {
@@ -335,16 +365,22 @@ function create_password_request($username_or_id, $email, $new_password_plain, $
         $err = 'Không tìm thấy tài khoản trong hệ thống.';
         return false;
     }
-    if (($user['status'] ?? 'active') === 'locked') {
-        $err = 'Tài khoản đang bị khóa, không thể gửi yêu cầu đổi mật khẩu.';
+    if (in_array(($user['status'] ?? 'active'), ['locked', 'inactive'], true)) {
+        $err = 'Tài khoản đang bị khóa hoặc ngừng hoạt động, không thể gửi yêu cầu đổi mật khẩu.';
         return false;
     }
 
     $stored_email = normalize_gmail($user['email'] ?? '');
     $submitted_email = normalize_gmail($email);
-    if ($source === 'forgot' && $stored_email !== '' && $submitted_email !== $stored_email) {
-        $err = 'Gmail bạn nhập không khớp với Gmail đã đăng ký của tài khoản này.';
-        return false;
+    if ($source === 'forgot') {
+        if ($stored_email === '') {
+            $err = 'Tài khoản này chưa cập nhật Gmail trong hệ thống nên không thể tự đặt lại mật khẩu. Vui lòng liên hệ Admin.';
+            return false;
+        }
+        if ($submitted_email === '' || $submitted_email !== $stored_email) {
+            $err = 'Gmail bạn nhập không khớp với Gmail đã đăng ký của tài khoản này.';
+            return false;
+        }
     }
     $contact_email = $submitted_email !== '' ? $submitted_email : $stored_email;
 

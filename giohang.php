@@ -50,26 +50,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['apply_voucher'])) {
     $_SESSION['voucher'] = strtoupper(trim((string)($_POST['voucher_code'] ?? '')));
 }
 
-$totals = calculate_cart_totals();
+$sync_notices = [];
+$totals = calculate_cart_totals($sync_notices);
 $subtotal = $totals['subtotal'];
 $member_discount = $totals['member_discount'];
 $voucher_code = $totals['voucher_code'];
 $voucher_discount = $totals['voucher_discount'];
 $voucher_msg = $totals['voucher_msg'];
+$discount_note = $totals['discount_note'] ?? '';
 $total_discount = $totals['total_discount'];
+$shipping_fee = $totals['shipping_fee'] ?? 0;
+$free_ship_threshold = $totals['free_ship_threshold'] ?? 150000;
 $total = $totals['total'];
 
 $errors = [];
 $open_popup = false;
 $order_success = '';
 $order_payment_type = '';
+if (!empty($_GET['ordered'])) {
+    $ordered_code = trim((string)$_GET['ordered']);
+    $ord_check = get_order_by_code($ordered_code);
+    if ($ord_check && (is_admin() || (is_logged_in() && (int)$ord_check['user_id'] === (int)$_SESSION['user']['user_id']) || in_array($ordered_code, $_SESSION['recent_order_codes'], true))) {
+        $order_success = $ordered_code;
+        $order_payment_type = $ord_check['payment_method'];
+    }
+}
 $data = [
     'hoten' => isset($_SESSION['user']) ? $_SESSION['user']['fullname'] : '',
     'sdt' => isset($_SESSION['user']) ? $_SESSION['user']['phone'] : '',
     'email' => isset($_SESSION['user']) ? ($_SESSION['user']['email'] ?? '') : '',
     'diachi' => '',
     'ghichu' => '',
-    'thanhtoan' => 'COD'
+    'thanhtoan' => 'COD',
+    'verify_code' => ''
 ];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['place_order'])) {
@@ -82,8 +95,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['place_order'])) {
     $data['email'] = $e_check['value'];
     $data['diachi'] = normalize_whitespace($_POST['diachi'] ?? '');
     $data['ghichu'] = normalize_whitespace($_POST['ghichu'] ?? '');
-    $data['thanhtoan'] = ($_POST['thanhtoan'] ?? 'COD') === 'QR' ? 'QR' : 'COD';
+    $data['thanhtoan'] = normalize_payment_method($_POST['thanhtoan'] ?? 'COD');
     $verify_code = trim((string)($_POST['payment_verify_code'] ?? ''));
+    $data['verify_code'] = $verify_code;
 
     if (!$n_check['valid']) {
         $errors['hoten'] = $n_check['error'];
@@ -98,30 +112,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['place_order'])) {
         $errors['diachi'] = 'Vui lòng nhập địa chỉ giao hàng chi tiết (tối thiểu 5 ký tự).';
     }
     if (empty($_SESSION['cart'])) {
-        $errors['cart'] = 'Giỏ hàng đang trống.';
+        $errors['cart'] = 'Giỏ hàng đang trống hoặc các món vừa hết hàng.';
     }
 
     if (empty($errors)) {
         $uid = isset($_SESSION['user']) ? (int)$_SESSION['user']['user_id'] : null;
-        $pref_id = (int)($_SESSION['pending_payment_req']['order'] ?? 0);
-        $verify_err = '';
-        $verified = verify_and_consume_payment_code(
-            'order',
-            $verify_code,
-            $total,
-            '',
-            $pref_id,
-            null,
-            null,
-            $uid,
-            '',
-            $verify_err
-        );
+        $verified = null;
 
-        if (!$verified) {
-            $errors['verify_code'] = $verify_err;
-            $open_popup = true;
-        } else {
+        if ($data['thanhtoan'] === 'QR') {
+            $pref_id = (int)($_SESSION['pending_payment_req']['order'] ?? 0);
+            $verify_err = '';
+            $verified = validate_payment_code_only(
+                'order',
+                $verify_code,
+                $total,
+                '',
+                $pref_id,
+                $uid,
+                $verify_err
+            );
+            if (!$verified) {
+                $errors['verify_code'] = $verify_err;
+                $open_popup = true;
+            }
+        }
+
+        if (empty($errors)) {
             $new_order_id = null;
             $code = create_order(
                 $uid,
@@ -134,32 +150,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['place_order'])) {
                 $total_discount,
                 $total,
                 $_SESSION['cart'],
-                'Đã đặt',
-                $new_order_id
+                'Chờ xác nhận',
+                $new_order_id,
+                $shipping_fee
             );
 
             if ($code) {
-                global $conn;
-                connect_db();
-                $upd = mysqli_prepare($conn, 'UPDATE tb_qr_requests SET order_id = ?, reference_code = ? WHERE request_id = ?');
-                if ($upd) {
-                    $req_id_int = (int)$verified['request_id'];
-                    mysqli_stmt_bind_param($upd, 'isi', $new_order_id, $code, $req_id_int);
-                    mysqli_stmt_execute($upd);
-                    mysqli_stmt_close($upd);
+                if ($verified) {
+                    $consume_err = '';
+                    consume_payment_code_by_id((int)$verified['request_id'], $new_order_id, null, $uid, $code, $consume_err);
                 }
                 $_SESSION['recent_order_codes'][] = $code;
                 $_SESSION['cart'] = [];
                 unset($_SESSION['voucher'], $_SESSION['pending_payment_req']['order']);
-                $order_success = $code;
-                $order_payment_type = $data['thanhtoan'];
-                $subtotal = 0;
-                $member_discount = 0;
-                $voucher_discount = 0;
-                $total_discount = 0;
-                $total = 0;
+                disconnect_db();
+                header('Location: giohang.php?ordered=' . urlencode($code));
+                exit;
             } else {
-                $errors['cart'] = 'Đặt hàng thất bại, vui lòng thử lại.';
+                $errors['cart'] = 'Đặt hàng thất bại (một số món có thể vừa hết hàng), vui lòng kiểm tra lại giỏ hàng.';
                 $open_popup = true;
             }
         }
@@ -177,7 +185,7 @@ if (is_logged_in()) {
 $placed_orders = [];
 $shipping_orders = [];
 foreach ($tracked_orders as $ord) {
-    if (in_array($ord['order_status'], ['Chờ xác nhận QR', 'Đã đặt', 'Đang chuẩn bị'], true)) {
+    if (in_array($ord['order_status'], ['Chờ xác nhận', 'Chờ xác nhận QR', 'Đã đặt', 'Đang chuẩn bị'], true)) {
         $placed_orders[] = $ord;
     } elseif ($ord['order_status'] === 'Đang giao') {
         $shipping_orders[] = $ord;
@@ -194,15 +202,25 @@ ob_start();
     </section>
 
     <div class="container">
+        <?php if (!empty($sync_notices)): ?>
+            <div class="alert alert-error" style="background:#fff7ed;border-color:#fdba74;color:#9a3412;">
+                <strong><i class="fa-solid fa-triangle-exclamation"></i> Cập nhật giỏ hàng từ thực đơn:</strong>
+                <ul style="margin:6px 0 0 18px;">
+                    <?php foreach ($sync_notices as $sn): ?>
+                        <li><?= htmlspecialchars($sn) ?></li>
+                    <?php endforeach; ?>
+                </ul>
+            </div>
+        <?php endif; ?>
         <?php if ($cart_err): ?>
             <div class="alert alert-error"><?= htmlspecialchars($cart_err) ?></div>
         <?php endif; ?>
 
         <?php if ($order_success): ?>
             <div class="alert alert-success">
-                <h3 style="margin-bottom:6px;">Xác thực thanh toán & Đặt hàng thành công! Mã đơn: <strong><?= htmlspecialchars($order_success) ?></strong></h3>
-                <p>Phương thức: <strong><?= $order_payment_type === 'QR' ? 'Chuyển khoản QR' : 'Tiền mặt (COD)' ?></strong> — Trạng thái đơn hàng: <strong>Đã đặt</strong>.</p>
-                <p style="margin-top:6px;"><a href="donhang.php"><strong>Theo dõi đơn hàng ngay</strong></a> | <a href="thucdon.php">Tiếp tục đặt món</a></p>
+                <h3 style="margin-bottom:6px;">Đặt hàng thành công! Mã đơn: <strong><?= htmlspecialchars($order_success) ?></strong></h3>
+                <p>Phương thức: <strong><?= htmlspecialchars(format_payment_method($order_payment_type)) ?></strong> — Trạng thái đơn hàng: <strong>Chờ xác nhận</strong>.</p>
+                <p style="margin-top:6px;"><a href="donhang.php"><strong>Theo dõi / Hủy đơn hàng ngay</strong></a> | <a href="thucdon.php">Tiếp tục đặt món</a></p>
             </div>
         <?php endif; ?>
 
@@ -281,6 +299,16 @@ ob_start();
                         <span>Giảm giá voucher:</span>
                         <span>-<?= number_format($voucher_discount, 0, ',', '.') ?>đ</span>
                     </div>
+                    <div class="summary-row">
+                        <span>Phí giao hàng:</span>
+                        <span><?= ($subtotal > 0 && $shipping_fee === 0) ? '<strong style="color:#16a34a;">Miễn phí</strong>' : number_format($shipping_fee, 0, ',', '.') . 'đ' ?></span>
+                    </div>
+                    <?php if ($subtotal > 0 && $shipping_fee > 0): ?>
+                        <p style="font-size:12px;color:#64748b;margin:4px 0 8px;">Mua thêm <strong><?= number_format($free_ship_threshold - $subtotal, 0, ',', '.') ?>đ</strong> để được miễn phí vận chuyển (đơn từ 150.000đ).</p>
+                    <?php endif; ?>
+                    <?php if ($discount_note): ?>
+                        <p style="font-size:12px;color:#0f766e;margin:4px 0 8px;"><?= htmlspecialchars($discount_note) ?></p>
+                    <?php endif; ?>
                     <div class="summary-row total">
                         <strong>Tổng thanh toán:</strong>
                         <strong><?= number_format($total, 0, ',', '.') ?>đ</strong>
@@ -311,7 +339,7 @@ ob_start();
                                     <strong>#<?= htmlspecialchars($po['order_code']) ?></strong>
                                     <span class="badge <?= get_order_badge_class($po['order_status']) ?>"><?= htmlspecialchars($po['order_status']) ?></span>
                                 </div>
-                                <p><strong>Tổng tiền:</strong> <?= number_format((int)$po['total_amount'], 0, ',', '.') ?>đ (<?= htmlspecialchars($po['payment_method']) ?>)</p>
+                                <p><strong>Tổng tiền:</strong> <?= number_format((int)$po['total_amount'], 0, ',', '.') ?>đ (<?= htmlspecialchars(format_payment_method($po['payment_method'])) ?>)</p>
                                 <p><strong>Địa chỉ:</strong> <?= htmlspecialchars($po['customer_address']) ?></p>
                                 <p><small>Thời gian: <?= htmlspecialchars($po['created_at']) ?></small></p>
                             </div>
@@ -330,7 +358,7 @@ ob_start();
                                     <strong>#<?= htmlspecialchars($so['order_code']) ?></strong>
                                     <span class="badge <?= get_order_badge_class($so['order_status']) ?>"><?= htmlspecialchars($so['order_status']) ?></span>
                                 </div>
-                                <p><strong>Tổng tiền:</strong> <?= number_format((int)$so['total_amount'], 0, ',', '.') ?>đ (<?= htmlspecialchars($so['payment_method']) ?>)</p>
+                                <p><strong>Tổng tiền:</strong> <?= number_format((int)$so['total_amount'], 0, ',', '.') ?>đ (<?= htmlspecialchars(format_payment_method($so['payment_method'])) ?>)</p>
                                 <p><strong>Địa chỉ:</strong> <?= htmlspecialchars($so['customer_address']) ?></p>
                                 <p><small>Thời gian: <?= htmlspecialchars($so['created_at']) ?></small></p>
                             </div>
@@ -346,8 +374,8 @@ ob_start();
     <div class="popup-container">
         <div class="popup-header">
             <div>
-                <h2>Thanh toán & Xác thực đơn hàng</h2>
-                <p>Chọn phương thức thanh toán và nhập mã xác nhận 6 số từ Admin</p>
+                <h2>Thanh toán & Đặt đơn hàng</h2>
+                <p>Tiền mặt (COD) đặt ngay — Chuyển khoản QR cần mã xác nhận 6 số từ Admin</p>
             </div>
             <button type="button" class="popup-close" onclick="document.getElementById('popup-dathang').classList.remove('active')">×</button>
         </div>
@@ -402,13 +430,16 @@ ob_start();
                     <?php endforeach; ?>
                 </div>
                 <div class="summary-total">
+                    <span>Phí giao hàng: <?= $shipping_fee === 0 ? 'Miễn phí' : number_format($shipping_fee, 0, ',', '.') . 'đ' ?></span>
+                </div>
+                <div class="summary-total">
                     <strong>Tổng thanh toán:</strong>
                     <strong><?= number_format($total, 0, ',', '.') ?>đ</strong>
                 </div>
             </div>
 
-            <div class="payment-verify-card">
-                <h4><i class="fa-solid fa-key"></i> Mã xác thực thanh toán bắt buộc</h4>
+            <div class="payment-verify-card" id="order-otp-card" style="display:<?= $data['thanhtoan'] === 'QR' ? 'block' : 'none' ?>;">
+                <h4><i class="fa-solid fa-key"></i> Mã xác thực thanh toán chuyển khoản QR</h4>
                 <div class="code-request-row">
                     <button type="button" class="btn-send-code" onclick="requestOrderCode(this)">
                         <i class="fa-solid fa-paper-plane"></i> Gửi mã xác nhận thanh toán tới Admin
@@ -418,7 +449,7 @@ ob_start();
 
                 <div class="otp-input-wrap">
                     <label for="cart_verify_code">Nhập mã xác nhận 6 số từ Admin:</label>
-                    <input type="text" id="cart_verify_code" name="payment_verify_code" class="otp-input" maxlength="6" pattern="\d{6}" placeholder="••••••" required>
+                    <input type="text" id="cart_verify_code" name="payment_verify_code" class="otp-input" maxlength="6" pattern="\d{6}" value="<?= htmlspecialchars($data['verify_code']) ?>" placeholder="••••••" <?= $data['thanhtoan'] === 'QR' ? 'required' : '' ?>>
                 </div>
                 <?php if (!empty($errors['verify_code'])): ?>
                     <span style="color:#dc2626;font-size:13px;font-weight:600;display:block;margin-top:6px;"><?= htmlspecialchars($errors['verify_code']) ?></span>
@@ -440,8 +471,14 @@ ob_start();
 <script>
 function toggleCartQR() {
     var val = document.getElementById('thanhtoan').value;
-    document.getElementById('qr-order-box').style.display = (val === 'QR') ? 'block' : 'none';
+    var isQr = (val === 'QR');
+    document.getElementById('qr-order-box').style.display = isQr ? 'block' : 'none';
+    var otpCard = document.getElementById('order-otp-card');
+    if (otpCard) otpCard.style.display = isQr ? 'block' : 'none';
+    var otpInput = document.getElementById('cart_verify_code');
+    if (otpInput) otpInput.required = isQr;
 }
+toggleCartQR();
 
 function startSendCodeCooldown(btn, seconds, defaultHtml) {
     if (!btn) return;

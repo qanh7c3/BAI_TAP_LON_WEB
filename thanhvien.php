@@ -30,7 +30,8 @@ $message = '';
 $error = '';
 $open_popup = false;
 $popup_rank = '';
-$popup_method = 'Tiền mặt';
+$popup_method = 'COD';
+$popup_verify_code = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!$is_logged_in) {
@@ -50,10 +51,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     } elseif ($action === 'upgrade' || !empty($_POST['confirm_upgrade'])) {
         $target_rank = trim((string)($_POST['target_rank'] ?? ''));
-        $pay_method = trim((string)($_POST['pay_method'] ?? 'Tiền mặt'));
+        $pay_method = normalize_payment_method($_POST['pay_method'] ?? 'COD');
         $verify_code = trim((string)($_POST['payment_verify_code'] ?? ''));
         $popup_rank = $target_rank;
-        $popup_method = ($pay_method === 'Chuyển khoản QR') ? 'Chuyển khoản QR' : 'Tiền mặt';
+        $popup_method = $pay_method;
+        $popup_verify_code = $verify_code;
 
         if (!in_array($target_rank, ['Bạc', 'Vàng', 'Kim Cương'], true)) {
             $error = 'Gói thành viên không hợp lệ.';
@@ -63,26 +65,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $pref_id = (int)($_SESSION['pending_payment_req']['upgrade_membership'] ?? 0);
             $verify_err = '';
-            $verified = verify_and_consume_payment_code(
+            $verified = validate_payment_code_only(
                 'upgrade_membership',
                 $verify_code,
                 get_membership_price($target_rank),
                 $target_rank,
                 $pref_id,
-                null,
-                null,
                 $current_user_id,
-                'UPG-' . $current_user_id,
                 $verify_err
             );
             if (!$verified) {
                 $error = $verify_err;
                 $open_popup = true;
             } elseif (upgrade_member_rank($current_user_id, $target_rank)) {
+                $consume_err = '';
+                consume_payment_code_by_id((int)$verified['request_id'], null, null, $current_user_id, 'UPG-' . $current_user_id, $consume_err);
                 $current_rank = $target_rank;
                 $current_level = $rank_levels[$target_rank];
                 unset($_SESSION['pending_payment_req']['upgrade_membership']);
-                $message = 'Xác thực thành công! Tài khoản đã được nâng cấp lên Thành viên ' . $target_rank . ' (' . $popup_method . ').';
+                $message = 'Xác thực thành công! Tài khoản đã được nâng cấp lên Thành viên ' . $target_rank . ' (' . format_payment_method($popup_method) . ').';
+                $popup_verify_code = '';
             } else {
                 $error = 'Có lỗi xảy ra khi cập nhật hạng, vui lòng thử lại.';
             }
@@ -230,12 +232,12 @@ ob_start();
             <div class="form-group">
                 <label for="upgrade_pay_method">Hình thức đóng tiền:</label>
                 <select id="upgrade_pay_method" name="pay_method" style="width:100%;" onchange="toggleUpgradeQR()">
-                    <option value="Tiền mặt" <?= $popup_method === 'Tiền mặt' ? 'selected' : '' ?>>Đóng tiền mặt trực tiếp tại quầy</option>
-                    <option value="Chuyển khoản QR" <?= $popup_method === 'Chuyển khoản QR' ? 'selected' : '' ?>>Chuyển khoản QR (VietQR Doof Food)</option>
+                    <option value="COD" <?= $popup_method === 'COD' ? 'selected' : '' ?>>Đóng tiền mặt trực tiếp tại quầy</option>
+                    <option value="QR" <?= $popup_method === 'QR' ? 'selected' : '' ?>>Chuyển khoản QR (VietQR Doof Food)</option>
                 </select>
             </div>
 
-            <div id="qr-member-box" class="payment-qr-box" style="display:<?= $popup_method === 'Chuyển khoản QR' ? 'block' : 'none' ?>;">
+            <div id="qr-member-box" class="payment-qr-box" style="display:<?= $popup_method === 'QR' ? 'block' : 'none' ?>;">
                 <p style="margin:0;font-weight:600;">Quét mã QR để thanh toán đúng số tiền:</p>
                 <img src="anh html/images/qr-thanhtoan.jpg" alt="Mã QR thanh toán">
             </div>
@@ -251,7 +253,7 @@ ob_start();
 
                 <div class="otp-input-wrap">
                     <label for="upg_verify_code">Nhập mã xác nhận 6 số từ Admin:</label>
-                    <input type="text" id="upg_verify_code" name="payment_verify_code" class="otp-input" maxlength="6" pattern="\d{6}" placeholder="••••••" required>
+                    <input type="text" id="upg_verify_code" name="payment_verify_code" class="otp-input" maxlength="6" pattern="\d{6}" value="<?= htmlspecialchars($popup_verify_code) ?>" placeholder="••••••" required>
                 </div>
             </div>
 
@@ -268,7 +270,7 @@ function moBangNangCap(rank, price) {
     document.getElementById('target_rank').value = rank;
     document.getElementById('ten-goi').innerText = rank;
     document.getElementById('gia-goi').innerText = Number(price).toLocaleString('vi-VN') + 'đ / tháng';
-    document.getElementById('upgrade_pay_method').value = 'Tiền mặt';
+    document.getElementById('upgrade_pay_method').value = 'COD';
     document.getElementById('upg_verify_code').value = '';
     var st = document.getElementById('upg-code-status');
     st.className = 'code-status-msg';
@@ -279,7 +281,7 @@ function moBangNangCap(rank, price) {
 
 function toggleUpgradeQR() {
     var m = document.getElementById('upgrade_pay_method').value;
-    document.getElementById('qr-member-box').style.display = (m === 'Chuyển khoản QR') ? 'block' : 'none';
+    document.getElementById('qr-member-box').style.display = (m === 'QR') ? 'block' : 'none';
 }
 
 function startSendCodeCooldown(btn, seconds, defaultHtml) {

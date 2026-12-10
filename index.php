@@ -3,20 +3,41 @@ require_once 'includes/auth.php';
 require_once 'includes/orders.php';
 
 $page_title = 'Website đặt đồ ăn - Doof Food';
+if (is_logged_in()) {
+    refresh_session_user();
+}
 $order_code = trim($_GET['order_code'] ?? '');
+$order_phone = trim($_GET['order_phone'] ?? '');
 $found_order = array();
 $found_catering = array();
 $order_items = array();
 $order_error = '';
 
 if ($order_code !== '') {
-    $found_order = get_order_by_code($order_code);
-    if (!empty($found_order)) {
-        $order_items = get_order_items($found_order['order_id']);
+    $cand_order = get_order_by_code($order_code);
+    if (!empty($cand_order)) {
+        if (can_access_lookup_record($cand_order, 'customer_phone', 'order_code', $order_phone, $_SESSION['recent_order_codes'] ?? [])) {
+            $found_order = $cand_order;
+            $order_items = get_order_items($found_order['order_id']);
+        } else {
+            $order_error = ($order_phone === '')
+                ? 'Vui lòng nhập kèm Số điện thoại đặt hàng để bảo mật thông tin đơn hàng.'
+                : 'Không tìm thấy đơn đồ ăn hoặc đơn đặt tiệc khớp với mã đơn và số điện thoại đã nhập.';
+        }
     } else {
-        $found_catering = get_catering_by_code($order_code);
-        if (empty($found_catering)) {
-            $order_error = 'Không tìm thấy đơn đồ ăn hoặc đơn đặt tiệc với mã: ' . $order_code;
+        $cand_catering = get_catering_by_code($order_code);
+        if (!empty($cand_catering)) {
+            if (can_access_lookup_record($cand_catering, 'phone', 'catering_code', $order_phone, $_SESSION['recent_catering_codes'] ?? [])) {
+                $found_catering = $cand_catering;
+            } else {
+                $order_error = ($order_phone === '')
+                    ? 'Vui lòng nhập kèm Số điện thoại đặt hàng để bảo mật thông tin đơn hàng.'
+                    : 'Không tìm thấy đơn đồ ăn hoặc đơn đặt tiệc khớp với mã đơn và số điện thoại đã nhập.';
+            }
+        } else {
+            $order_error = ($order_phone === '')
+                ? 'Vui lòng nhập kèm Số điện thoại đặt hàng để bảo mật thông tin đơn hàng.'
+                : 'Không tìm thấy đơn đồ ăn hoặc đơn đặt tiệc khớp với mã đơn và số điện thoại đã nhập.';
         }
     }
     disconnect_db();
@@ -59,7 +80,9 @@ ob_start();
         <p>Kiểm tra trạng thái đơn hàng và tình trạng giao hàng bằng cách nhập mã đơn hàng của bạn.</p>
         <form method="get" action="index.php">
             <label for="order-code">Mã đơn hàng / Đặt tiệc</label>
-            <input type="text" id="order-code" name="order_code" placeholder="Nhập mã đơn (VD: DF... hoặc TC...)" value="<?= htmlspecialchars($order_code) ?>">
+            <input type="text" id="order-code" name="order_code" placeholder="Nhập mã đơn (VD: DF... hoặc TC...)" value="<?= htmlspecialchars($order_code) ?>" required>
+            <label for="order-phone">Số điện thoại đặt hàng <?= is_logged_in() ? '(bắt buộc nếu tra đơn khác)' : '' ?></label>
+            <input type="tel" id="order-phone" name="order_phone" placeholder="Nhập SĐT đặt đơn (VD: 0987654321)" value="<?= htmlspecialchars($order_phone) ?>">
             <button type="submit">Tra cứu đơn hàng</button>
         </form>
         <p style="margin-top:10px;">
@@ -75,9 +98,9 @@ ob_start();
                 <p><strong>Mã đơn:</strong> <?= htmlspecialchars($found_order['order_code']) ?></p>
                 <p><strong>Người nhận:</strong> <?= htmlspecialchars($found_order['customer_name']) ?> - <?= htmlspecialchars($found_order['customer_phone']) ?></p>
                 <p><strong>Địa chỉ:</strong> <?= htmlspecialchars($found_order['customer_address']) ?></p>
-                <p><strong>Thanh toán:</strong> <?= htmlspecialchars($found_order['payment_method']) ?></p>
+                <p><strong>Thanh toán:</strong> <?= htmlspecialchars(format_payment_method($found_order['payment_method'])) ?></p>
                 <p><strong>Trạng thái:</strong> <span class="badge <?= get_order_badge_class($found_order['order_status']) ?>"><?= htmlspecialchars($found_order['order_status']) ?></span></p>
-                <p><strong>Tổng tiền:</strong> <?= number_format($found_order['total_amount'], 0, ',', '.') ?>đ</p>
+                <p><strong>Phí giao hàng:</strong> <?= ((int)($found_order['shipping_fee'] ?? 0) === 0) ? 'Miễn phí' : number_format((int)$found_order['shipping_fee'], 0, ',', '.') . 'đ' ?> | <strong>Tổng tiền:</strong> <?= number_format($found_order['total_amount'], 0, ',', '.') ?>đ</p>
                 <?php if (!empty($order_items)): ?>
                     <ul>
                         <?php foreach ($order_items as $item): ?>
@@ -100,7 +123,7 @@ ob_start();
                 <p><strong>Số suất:</strong> <?= (int)$found_catering['meal_quantity'] ?> suất | <strong>Ngày phục vụ:</strong> <?= htmlspecialchars($found_catering['serve_date']) ?></p>
                 <p><strong>Địa điểm:</strong> <?= htmlspecialchars($found_catering['location']) ?></p>
                 <p><strong>Trạng thái:</strong> <span class="badge <?= get_catering_badge_class($found_catering['catering_status']) ?>"><?= htmlspecialchars($found_catering['catering_status']) ?></span></p>
-                <p><strong>Tổng dự kiến:</strong> <?= number_format((int)$found_catering['estimated_total'], 0, ',', '.') ?>đ | <strong>Đã đặt cọc:</strong> <?= number_format((int)$found_catering['deposit_amount'], 0, ',', '.') ?>đ (<?= htmlspecialchars($found_catering['payment_method']) ?>)</p>
+                <p><strong>Tổng dự kiến:</strong> <?= number_format((int)$found_catering['estimated_total'], 0, ',', '.') ?>đ | <strong>Đã đặt cọc:</strong> <?= number_format((int)$found_catering['deposit_amount'], 0, ',', '.') ?>đ (<?= htmlspecialchars(format_payment_method($found_catering['payment_method'])) ?>)</p>
             </div>
         <?php endif; ?>
     </div>

@@ -12,18 +12,23 @@ $email = $user_session['email'] ?? '';
 $reason = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $current_password = $_POST['current_password'] ?? '';
     $e_check = validate_gmail($_POST['email'] ?? '', true);
     $email = $e_check['value'];
     $new_password = $_POST['new_password'] ?? '';
     $confirm_password = $_POST['confirm_password'] ?? '';
     $reason = normalize_whitespace($_POST['reason'] ?? '');
 
-    if (!$e_check['valid']) {
+    if ($current_password === '' || !verify_user_password((int)$user_session['user_id'], $current_password)) {
+        $msg_err = 'Mật khẩu hiện tại không đúng.';
+    } elseif (!$e_check['valid']) {
         $msg_err = $e_check['error'];
     } else {
         $pw_check = validate_strong_password($new_password);
         if (!$pw_check['valid']) {
             $msg_err = $pw_check['error'];
+        } elseif ($current_password === $new_password) {
+            $msg_err = 'Mật khẩu mới không được trùng với mật khẩu hiện tại.';
         } elseif ($new_password !== $confirm_password) {
             $msg_err = 'Mật khẩu xác nhận không khớp.';
         } else {
@@ -59,6 +64,9 @@ ob_start();
             <?php endif; ?>
 
             <form method="post" action="doi-mat-khau.php">
+                <label for="current_password">Mật khẩu hiện tại:</label>
+                <input type="password" id="current_password" name="current_password" placeholder="Nhập mật khẩu đang sử dụng để xác thực" required>
+
                 <label for="email">Gmail nhận thông báo:</label>
                 <input type="email" id="email" name="email" value="<?= htmlspecialchars($email) ?>" placeholder="tenban@gmail.com" required>
 

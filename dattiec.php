@@ -13,6 +13,8 @@ if (!isset($_SESSION['recent_catering_codes'])) {
 
 $service_prices = get_catering_service_prices();
 $service_labels = get_catering_service_labels();
+$member_rank = isset($_SESSION['user']) ? ($_SESSION['user']['member_rank'] ?: 'Không hạng') : 'Không hạng';
+$rank_rate = get_rank_discount_rate($member_rank);
 $errors = [];
 $message = '';
 $created_code = '';
@@ -22,26 +24,29 @@ $data = [
     'service' => 'sinh-nhat',
     'meal_quantity' => 20,
     'date' => date('Y-m-d', strtotime('+3 days')),
+    'serve_time' => '11:30',
     'location' => '',
     'note' => '',
-    'deposit_method' => 'Chuyển khoản QR',
+    'deposit_method' => 'QR',
     'verify_code' => ''
 ];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $n_check = validate_fullname($_POST['fullname'] ?? '');
     $p_check = validate_vn_phone($_POST['phone'] ?? '');
-    $q_check = validate_catering_quantity($_POST['meal-quanity'] ?? 10, 10, 5000);
-    $d_check = validate_serve_date($_POST['date'] ?? '');
+    $q_check = validate_catering_quantity($_POST['meal_quantity'] ?? ($_POST['meal-quanity'] ?? 10), 10, 500);
+    $d_check = validate_serve_date($_POST['date'] ?? '', 1);
+    $t_check = validate_serve_time($_POST['serve_time'] ?? '11:30');
 
     $data['fullname'] = $n_check['value'];
     $data['phone'] = $p_check['value'];
     $data['service'] = trim((string)($_POST['service'] ?? ''));
     $data['meal_quantity'] = $q_check['value'];
     $data['date'] = $d_check['value'];
+    $data['serve_time'] = $t_check['value'];
     $data['location'] = normalize_whitespace($_POST['location'] ?? '');
     $data['note'] = normalize_whitespace($_POST['note'] ?? '');
-    $data['deposit_method'] = ($_POST['deposit_method'] ?? 'Chuyển khoản QR') === 'Tiền mặt' ? 'Tiền mặt' : 'Chuyển khoản QR';
+    $data['deposit_method'] = normalize_payment_method($_POST['deposit_method'] ?? 'QR');
     $data['verify_code'] = trim((string)($_POST['payment_verify_code'] ?? ''));
 
     if (!$n_check['valid']) {
@@ -59,25 +64,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!$d_check['valid']) {
         $errors['date'] = $d_check['error'];
     }
+    if (!$t_check['valid']) {
+        $errors['serve_time'] = $t_check['error'];
+    }
     if (strlen($data['location']) < 5) {
         $errors['location'] = 'Vui lòng nhập địa điểm tổ chức cụ thể (ít nhất 5 ký tự).';
     }
 
     if (empty($errors)) {
-        $pricing = calculate_catering_pricing($data['service'], $data['meal_quantity']);
+        $pricing = calculate_catering_pricing($data['service'], $data['meal_quantity'], $member_rank);
         $uid = isset($_SESSION['user']) ? (int)$_SESSION['user']['user_id'] : null;
         $pref_id = (int)($_SESSION['pending_payment_req']['catering_deposit'] ?? 0);
         $verify_err = '';
-        $verified = verify_and_consume_payment_code(
+        $verified = validate_payment_code_only(
             'catering_deposit',
             $data['verify_code'],
             $pricing['deposit_amount'],
             '',
             $pref_id,
-            null,
-            null,
             $uid,
-            '',
             $verify_err
         );
 
@@ -95,18 +100,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $data['note'],
                 $uid,
                 $data['deposit_method'],
-                $new_catering_id
+                $new_catering_id,
+                $data['serve_time'],
+                $member_rank
             );
             if ($c_code) {
-                global $conn;
-                connect_db();
-                $upd = mysqli_prepare($conn, 'UPDATE tb_qr_requests SET catering_id = ?, reference_code = ? WHERE request_id = ?');
-                if ($upd) {
-                    $req_id_int = (int)$verified['request_id'];
-                    mysqli_stmt_bind_param($upd, 'isi', $new_catering_id, $c_code, $req_id_int);
-                    mysqli_stmt_execute($upd);
-                    mysqli_stmt_close($upd);
-                }
+                $consume_err = '';
+                consume_payment_code_by_id((int)$verified['request_id'], null, $new_catering_id, $uid, $c_code, $consume_err);
                 $_SESSION['recent_catering_codes'][] = $c_code;
                 unset($_SESSION['pending_payment_req']['catering_deposit']);
                 $created_code = $c_code;
@@ -129,7 +129,7 @@ if (is_logged_in()) {
 }
 disconnect_db();
 
-$init_pricing = calculate_catering_pricing($data['service'] ?: 'sinh-nhat', max(10, (int)$data['meal_quantity']));
+$init_pricing = calculate_catering_pricing($data['service'] ?: 'sinh-nhat', max(10, (int)$data['meal_quantity']), $member_rank);
 
 ob_start();
 ?>
@@ -169,15 +169,23 @@ ob_start();
             </select>
             <?php if (!empty($errors['service'])): ?><span style="color:red"><?= htmlspecialchars($errors['service']) ?></span><?php endif; ?>
 
-            <label for="meal-quanity">Số lượng suất ăn (từ 10 - 5000):</label>
-            <input type="number" id="meal-quanity" name="meal-quanity" min="10" max="5000" value="<?= (int)$data['meal_quantity'] ?>" oninput="updateCateringCost()" required>
+            <label for="meal_quantity">Số lượng suất ăn (từ 10 - 500 suất):</label>
+            <input type="number" id="meal_quantity" name="meal_quantity" min="10" max="500" value="<?= (int)$data['meal_quantity'] ?>" oninput="updateCateringCost()" required>
             <?php if (!empty($errors['meal_quantity'])): ?><span style="color:red"><?= htmlspecialchars($errors['meal_quantity']) ?></span><?php endif; ?>
 
-            <div class="catering-price-summary">
+            <div class="catering-price-summary" id="catering-pricing-box" data-rank-rate="<?= htmlspecialchars((string)$rank_rate) ?>">
                 <div class="price-row">
                     <span>Đơn giá dịch vụ:</span>
                     <strong id="cat-unit-price"><?= number_format($init_pricing['unit_price'], 0, ',', '.') ?>đ / suất</strong>
                 </div>
+                <?php if ($rank_rate > 0): ?>
+                    <div class="price-row" style="color:#16a34a;">
+                        <span>Ưu đãi hạng <?= htmlspecialchars($member_rank) ?> (-<?= (int)($rank_rate * 100) ?>%):</span>
+                        <strong id="cat-discount-price">-<?= number_format($init_pricing['discount_amount'], 0, ',', '.') ?>đ</strong>
+                    </div>
+                <?php else: ?>
+                    <span id="cat-discount-price" style="display:none;">0đ</span>
+                <?php endif; ?>
                 <div class="price-row">
                     <span>Tổng chi phí dự kiến:</span>
                     <strong id="cat-total-price"><?= number_format($init_pricing['estimated_total'], 0, ',', '.') ?>đ</strong>
@@ -188,9 +196,13 @@ ob_start();
                 </div>
             </div>
 
-            <label for="date">Ngày cần phục vụ:</label>
-            <input type="date" id="date" name="date" min="<?= date('Y-m-d') ?>" value="<?= htmlspecialchars($data['date']) ?>" required>
+            <label for="date">Ngày cần phục vụ (đặt trước ít nhất 1 ngày):</label>
+            <input type="date" id="date" name="date" min="<?= date('Y-m-d', strtotime('+1 day')) ?>" value="<?= htmlspecialchars($data['date']) ?>" required>
             <?php if (!empty($errors['date'])): ?><span style="color:red"><?= htmlspecialchars($errors['date']) ?></span><?php endif; ?>
+
+            <label for="serve_time">Giờ tổ chức / giao tiệc (06:00 - 22:00):</label>
+            <input type="time" id="serve_time" name="serve_time" min="06:00" max="22:00" value="<?= htmlspecialchars($data['serve_time']) ?>" required>
+            <?php if (!empty($errors['serve_time'])): ?><span style="color:red"><?= htmlspecialchars($errors['serve_time']) ?></span><?php endif; ?>
 
             <label for="location">Địa điểm tổ chức:</label>
             <input type="text" id="location" name="location" value="<?= htmlspecialchars($data['location']) ?>" placeholder="Nhập địa chỉ tổ chức" required>
@@ -204,11 +216,11 @@ ob_start();
 
                 <label for="deposit_method">Phương thức thanh toán đặt cọc:</label>
                 <select id="deposit_method" name="deposit_method" onchange="toggleCateringQR()">
-                    <option value="Chuyển khoản QR" <?= $data['deposit_method'] === 'Chuyển khoản QR' ? 'selected' : '' ?>>Chuyển khoản QR (VietQR Doof Food)</option>
-                    <option value="Tiền mặt" <?= $data['deposit_method'] === 'Tiền mặt' ? 'selected' : '' ?>>Đặt cọc tiền mặt trực tiếp tại quầy</option>
+                    <option value="QR" <?= $data['deposit_method'] === 'QR' ? 'selected' : '' ?>>Chuyển khoản QR (VietQR Doof Food)</option>
+                    <option value="COD" <?= $data['deposit_method'] === 'COD' ? 'selected' : '' ?>>Đặt cọc tiền mặt trực tiếp tại quầy</option>
                 </select>
 
-                <div id="cat-qr-box" class="payment-qr-box" style="display:<?= $data['deposit_method'] === 'Chuyển khoản QR' ? 'block' : 'none' ?>;">
+                <div id="cat-qr-box" class="payment-qr-box" style="display:<?= $data['deposit_method'] === 'QR' ? 'block' : 'none' ?>;">
                     <p style="margin:0;font-weight:600;">Quét mã QR đặt cọc: <strong id="cat-qr-amount" style="color:#ee4d2d;"><?= number_format($init_pricing['deposit_amount'], 0, ',', '.') ?>đ</strong></p>
                     <img src="anh html/images/qr-thanhtoan.jpg" alt="QR đặt cọc tiệc Doof Food">
                 </div>
@@ -251,9 +263,9 @@ ob_start();
                                 <span class="badge <?= get_catering_badge_class($mc['catering_status']) ?>"><?= htmlspecialchars($mc['catering_status']) ?></span>
                             </div>
                             <p><strong>Dịch vụ:</strong> <?= htmlspecialchars($service_labels[$mc['service_type']] ?? $mc['service_type']) ?> (<?= (int)$mc['meal_quantity'] ?> suất)</p>
-                            <p><strong>Ngày phục vụ:</strong> <?= htmlspecialchars($mc['serve_date']) ?></p>
+                            <p><strong>Ngày phục vụ:</strong> <?= htmlspecialchars($mc['serve_date']) ?> <?= htmlspecialchars($mc['serve_time'] ?? '') ?></p>
                             <p><strong>Địa điểm:</strong> <?= htmlspecialchars($mc['location']) ?></p>
-                            <p><strong>Tổng dự kiến:</strong> <?= number_format((int)$mc['estimated_total'], 0, ',', '.') ?>đ | <strong>Đã cọc:</strong> <span style="color:#16a34a;font-weight:700;"><?= number_format((int)$mc['deposit_amount'], 0, ',', '.') ?>đ</span> (<?= htmlspecialchars($mc['payment_method']) ?>)</p>
+                            <p><strong>Tổng dự kiến:</strong> <?= number_format((int)$mc['estimated_total'], 0, ',', '.') ?>đ<?= (int)($mc['discount_amount'] ?? 0) > 0 ? ' (giảm ' . number_format((int)$mc['discount_amount'], 0, ',', '.') . 'đ hạng TV)' : '' ?> | <strong>Đã cọc:</strong> <span style="color:#16a34a;font-weight:700;"><?= number_format((int)$mc['deposit_amount'], 0, ',', '.') ?>đ</span> (<?= htmlspecialchars(format_payment_method($mc['payment_method'])) ?>)</p>
                         </div>
                     <?php endforeach; ?>
                 </div>
@@ -267,12 +279,19 @@ function updateCateringCost() {
     var sel = document.getElementById('service');
     var opt = sel.options[sel.selectedIndex];
     var unitPrice = parseInt(opt.getAttribute('data-price') || '120000', 10);
-    var qty = parseInt(document.getElementById('meal-quanity').value || '10', 10);
-    if (isNaN(qty) || qty < 1) qty = 1;
-    var total = unitPrice * qty;
+    var qty = parseInt(document.getElementById('meal_quantity').value || '10', 10);
+    if (isNaN(qty) || qty < 10) qty = 10;
+    if (qty > 500) qty = 500;
+    var box = document.getElementById('catering-pricing-box');
+    var rankRate = parseFloat((box && box.getAttribute('data-rank-rate')) || '0');
+    var subtotal = unitPrice * qty;
+    var discount = Math.round(subtotal * rankRate);
+    var total = Math.max(0, subtotal - discount);
     var deposit = Math.max(300000, Math.round(total * 0.30));
 
     document.getElementById('cat-unit-price').innerText = unitPrice.toLocaleString('vi-VN') + 'đ / suất';
+    var discEl = document.getElementById('cat-discount-price');
+    if (discEl) discEl.innerText = '-' + discount.toLocaleString('vi-VN') + 'đ';
     document.getElementById('cat-total-price').innerText = total.toLocaleString('vi-VN') + 'đ';
     document.getElementById('cat-deposit-price').innerText = deposit.toLocaleString('vi-VN') + 'đ';
     document.getElementById('cat-qr-amount').innerText = deposit.toLocaleString('vi-VN') + 'đ';
@@ -280,7 +299,7 @@ function updateCateringCost() {
 
 function toggleCateringQR() {
     var m = document.getElementById('deposit_method').value;
-    document.getElementById('cat-qr-box').style.display = (m === 'Chuyển khoản QR') ? 'block' : 'none';
+    document.getElementById('cat-qr-box').style.display = (m === 'QR') ? 'block' : 'none';
 }
 
 function startSendCodeCooldown(btn, seconds, defaultHtml) {
@@ -311,7 +330,7 @@ function requestCateringDepositCode(btn) {
     var fd = new FormData();
     fd.append('request_type', 'catering_deposit');
     fd.append('service_type', document.getElementById('service').value);
-    fd.append('meal_quantity', document.getElementById('meal-quanity').value);
+    fd.append('meal_quantity', document.getElementById('meal_quantity').value);
     fd.append('payment_method', document.getElementById('deposit_method').value);
     fd.append('customer_name', document.getElementById('fullname').value || 'Khách đặt tiệc');
     fd.append('customer_phone', document.getElementById('phone').value || '');

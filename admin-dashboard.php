@@ -7,27 +7,55 @@ require_once 'includes/orders.php';
 redirect_if_not_admin();
 
 $page_title = 'Quản trị Doof Food - Tổng quan';
-$foods = get_all_foods();
-$stores = get_all_stores(false);
+$foods = get_all_foods(true);
+$stores = get_all_stores(true);
 $orders = get_all_orders('all', '');
 $users = get_all_users('');
 $caterings = get_all_catering();
 $pending_qr = get_qr_requests('pending');
+$approved_qr = get_qr_requests('approved');
 $pending_pw = get_password_requests('pending');
+
+$customer_count = 0;
+foreach ($users as $u) {
+    if (($u['role'] ?? 'user') === 'user') {
+        $customer_count++;
+    }
+}
 
 $order_placed = 0;
 $order_shipping = 0;
-$total_revenue = 0;
+$order_completed = 0;
+$completed_revenue = 0;
 foreach ($orders as $o) {
-    if (in_array($o['order_status'], ['Chờ xác nhận QR', 'Đã đặt', 'Đang chuẩn bị'], true)) {
+    if (in_array($o['order_status'], ['Chờ xác nhận', 'Chờ xác nhận QR', 'Đã đặt', 'Đang chuẩn bị'], true)) {
         $order_placed++;
     } elseif ($o['order_status'] === 'Đang giao') {
         $order_shipping++;
-    }
-    if ($o['order_status'] !== 'Đã hủy') {
-        $total_revenue += (int)$o['total_amount'];
+    } elseif ($o['order_status'] === 'Hoàn thành') {
+        $order_completed++;
+        $completed_revenue += (int)$o['total_amount'];
     }
 }
+
+$catering_deposit_total = 0;
+$catering_active_count = 0;
+foreach ($caterings as $c) {
+    if (($c['catering_status'] ?? '') !== 'Đã hủy') {
+        $catering_deposit_total += (int)$c['deposit_amount'];
+        $catering_active_count++;
+    }
+}
+
+$membership_fee_total = 0;
+$membership_paid_count = 0;
+foreach ($approved_qr as $aq) {
+    if (in_array($aq['request_type'], ['register_membership', 'upgrade_membership'], true)) {
+        $membership_fee_total += (int)$aq['amount'];
+        $membership_paid_count++;
+    }
+}
+
 $recent_orders = array_slice($orders, 0, 5);
 $recent_codes = array_slice($pending_qr, 0, 6);
 disconnect_db();
@@ -76,7 +104,7 @@ ob_start();
             <div class="stat-icon"><i class="fa-solid fa-users"></i></div>
             <div class="stat-meta">
                 <h3>Tài khoản khách hàng</h3>
-                <div class="stat-num"><?= count($users) ?></div>
+                <div class="stat-num"><?= $customer_count ?></div>
                 <small><a href="admin-users.php">Phân quyền & Hạng →</a></small>
             </div>
         </div>
@@ -85,23 +113,31 @@ ob_start();
             <div class="stat-meta">
                 <h3>Đơn đồ ăn</h3>
                 <div class="stat-num"><?= count($orders) ?></div>
-                <small>Đã đặt: <?= $order_placed ?> | Đang giao: <?= $order_shipping ?></small>
+                <small>Chờ/XL: <?= $order_placed ?> | Đang giao: <?= $order_shipping ?> | Xong: <?= $order_completed ?></small>
             </div>
         </div>
         <div class="admin-stat-card">
             <div class="stat-icon"><i class="fa-solid fa-champagne-glasses"></i></div>
             <div class="stat-meta">
-                <h3>Đơn đặt tiệc</h3>
-                <div class="stat-num"><?= count($caterings) ?></div>
-                <small><a href="admin-orders.php#catering-sec">Xem đơn cọc tiệc →</a></small>
+                <h3>Tổng tiền cọc đặt tiệc</h3>
+                <div class="stat-num" style="color:#0284c7;"><?= number_format($catering_deposit_total, 0, ',', '.') ?>đ</div>
+                <small><?= $catering_active_count ?>/<?= count($caterings) ?> đơn tiệc — <a href="admin-orders.php#catering-sec">Xem →</a></small>
+            </div>
+        </div>
+        <div class="admin-stat-card">
+            <div class="stat-icon"><i class="fa-solid fa-crown"></i></div>
+            <div class="stat-meta">
+                <h3>Doanh thu phí thành viên</h3>
+                <div class="stat-num" style="color:#7c3aed;"><?= number_format($membership_fee_total, 0, ',', '.') ?>đ</div>
+                <small><?= $membership_paid_count ?> lượt kích hoạt / nâng cấp</small>
             </div>
         </div>
         <div class="admin-stat-card">
             <div class="stat-icon"><i class="fa-solid fa-sack-dollar"></i></div>
             <div class="stat-meta">
-                <h3>Doanh thu tạm tính</h3>
-                <div class="stat-num" style="color:#ee4d2d;"><?= number_format($total_revenue, 0, ',', '.') ?>đ</div>
-                <small>Chờ xác nhận: <?= count($pending_qr) + count($pending_pw) ?> yêu cầu</small>
+                <h3>Doanh thu đơn hoàn thành</h3>
+                <div class="stat-num" style="color:#ee4d2d;"><?= number_format($completed_revenue, 0, ',', '.') ?>đ</div>
+                <small>Đơn hoàn thành: <?= $order_completed ?> | Chờ duyệt: <?= count($pending_qr) + count($pending_pw) ?></small>
             </div>
         </div>
     </section>
@@ -138,7 +174,7 @@ ob_start();
                                     </td>
                                     <td>
                                         <strong><?= htmlspecialchars($req_type_labels[$rc['request_type']] ?? $rc['request_type']) ?></strong><br>
-                                        <small><?= htmlspecialchars($rc['payment_method'] ?: 'QR') ?></small>
+                                        <small><?= htmlspecialchars(format_payment_method($rc['payment_method'] ?: 'QR')) ?></small>
                                     </td>
                                     <td>
                                         <?= htmlspecialchars($rc['customer_name']) ?><br>

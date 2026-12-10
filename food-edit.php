@@ -25,6 +25,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $data['food_tag'] = normalize_whitespace($_POST['food_tag'] ?? '');
     $data['food_desc'] = normalize_whitespace($_POST['food_desc'] ?? '');
     $data['food_address'] = normalize_whitespace($_POST['food_address'] ?? '');
+    $data['is_available'] = ((int)($_POST['is_available'] ?? 1) === 1) ? 1 : 0;
+    $data['status'] = (($_POST['status'] ?? 'active') === 'inactive') ? 'inactive' : 'active';
 
     if ($data['food_name'] === '') {
         $errors['food_name'] = 'Tên món ăn không được để trống.';
@@ -70,7 +72,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $data['food_price'],
             $img_res['primary'],
             $data['food_options'],
-            $img_res['gallery_json']
+            $img_res['gallery_json'],
+            $data['is_available'],
+            $data['status']
         );
         disconnect_db();
         if ($ok) {
@@ -134,6 +138,18 @@ ob_start();
             <label for="food_options">Tùy chọn khẩu phần (Tên:Giá|Tên:Giá):</label>
             <input type="text" id="food_options" name="food_options" value="<?= htmlspecialchars($data['food_options']) ?>">
             <?php if (!empty($errors['food_options'])): ?><span style="color:red"><?= htmlspecialchars($errors['food_options']) ?></span><?php endif; ?>
+
+            <label for="is_available">Tình trạng phục vụ:</label>
+            <select id="is_available" name="is_available">
+                <option value="1" <?= ((int)($data['is_available'] ?? 1) === 1) ? 'selected' : '' ?>>Còn món (hiển thị nút đặt hàng)</option>
+                <option value="0" <?= ((int)($data['is_available'] ?? 1) === 0) ? 'selected' : '' ?>>Tạm hết món</option>
+            </select>
+
+            <label for="status">Trạng thái kinh doanh:</label>
+            <select id="status" name="status">
+                <option value="active" <?= (($data['status'] ?? 'active') === 'active') ? 'selected' : '' ?>>Đang bán (active)</option>
+                <option value="inactive" <?= (($data['status'] ?? 'active') === 'inactive') ? 'selected' : '' ?>>Ngừng bán / Ẩn khỏi thực đơn (inactive)</option>
+            </select>
 
             <?php render_food_gallery_manager($initial_gallery); ?>
             <?php if (!empty($errors['food_image'])): ?><span style="color:red;display:block;margin-bottom:8px;"><?= htmlspecialchars($errors['food_image']) ?></span><?php endif; ?>

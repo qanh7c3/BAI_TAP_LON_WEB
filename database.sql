@@ -23,7 +23,9 @@ CREATE TABLE IF NOT EXISTS tb_foods (
     food_price INT NOT NULL DEFAULT 0,
     food_image VARCHAR(255) DEFAULT '',
     food_gallery TEXT NULL,
-    food_options VARCHAR(255) DEFAULT ''
+    food_options VARCHAR(255) DEFAULT '',
+    is_available TINYINT(1) NOT NULL DEFAULT 1,
+    status VARCHAR(20) NOT NULL DEFAULT 'active'
 );
 
 CREATE TABLE IF NOT EXISTS tb_orders (
@@ -37,8 +39,9 @@ CREATE TABLE IF NOT EXISTS tb_orders (
     payment_method VARCHAR(20) DEFAULT 'COD',
     voucher_code VARCHAR(30) DEFAULT '',
     discount_amount INT DEFAULT 0,
+    shipping_fee INT NOT NULL DEFAULT 0,
     total_amount INT DEFAULT 0,
-    order_status VARCHAR(50) DEFAULT 'Đã đặt',
+    order_status VARCHAR(50) DEFAULT 'Chờ xác nhận',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -62,10 +65,12 @@ CREATE TABLE IF NOT EXISTS tb_catering (
     meal_quantity INT NOT NULL DEFAULT 1,
     unit_price INT NOT NULL DEFAULT 120000,
     estimated_total INT NOT NULL DEFAULT 0,
+    discount_amount INT NOT NULL DEFAULT 0,
     deposit_amount INT NOT NULL DEFAULT 0,
-    payment_method VARCHAR(30) NOT NULL DEFAULT 'Chuyển khoản QR',
+    payment_method VARCHAR(30) NOT NULL DEFAULT 'QR',
     catering_status VARCHAR(50) NOT NULL DEFAULT 'Đã đặt cọc',
     serve_date DATE NOT NULL,
+    serve_time VARCHAR(20) NOT NULL DEFAULT '11:00',
     location VARCHAR(255) DEFAULT '',
     note TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -87,7 +92,7 @@ CREATE TABLE IF NOT EXISTS tb_qr_requests (
     token VARCHAR(64) NOT NULL UNIQUE,
     verify_code VARCHAR(12) NOT NULL DEFAULT '',
     request_type VARCHAR(30) NOT NULL,
-    payment_method VARCHAR(30) NOT NULL DEFAULT 'Chuyển khoản QR',
+    payment_method VARCHAR(30) NOT NULL DEFAULT 'QR',
     user_id INT NULL,
     order_id INT NULL,
     catering_id INT NULL,
@@ -97,6 +102,7 @@ CREATE TABLE IF NOT EXISTS tb_qr_requests (
     customer_email VARCHAR(120) DEFAULT '',
     target_rank VARCHAR(30) DEFAULT '',
     amount INT NOT NULL DEFAULT 0,
+    attempt_count INT NOT NULL DEFAULT 0,
     status VARCHAR(20) NOT NULL DEFAULT 'pending',
     admin_note VARCHAR(255) DEFAULT '',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -130,12 +136,12 @@ CREATE TABLE IF NOT EXISTS tb_email_logs (
 );
 
 INSERT INTO users (username, password, fullname, phone, email, member_rank, role, status) VALUES
-('admin', '$2y$10$8/PB2g/QE9JIomRnWshg2u97d0yWiuwVrY3zuKYMwskKkpPcPvCK2', 'Quản trị Doof Food', '0123456789', 'qanh7c3@gmail.com', 'Kim Cương', 'admin', 'active'),
+('admin', '$2y$10$8/PB2g/QE9JIomRnWshg2u97d0yWiuwVrY3zuKYMwskKkpPcPvCK2', 'Quản trị Doof Food', '0901234567', 'qanh7c3@gmail.com', 'Kim Cương', 'admin', 'active'),
 ('khach', '$2y$10$8/PB2g/QE9JIomRnWshg2u97d0yWiuwVrY3zuKYMwskKkpPcPvCK2', 'Nguyễn Văn A', '0987654321', 'khach@gmail.com', 'Bạc', 'user', 'active');
 
 INSERT INTO tb_stores (store_name, address, open_hours, phone, email, status) VALUES
-('Cửa hàng 1 - Doof Food Lạch Tray', '48 Lạch Tray, Ngô Quyền, Hải Phòng', '08:00 - 22:00', '0123456789', 'dooffood@gmail.com', 'active'),
-('Cửa hàng 2 - Doof Food Minh Khai', '27 Minh Khai, Hồng Bàng, Hải Phòng', '08:00 - 22:00', '0123456789', 'dooffood@gmail.com', 'active');
+('Cửa hàng 1 - Doof Food Lạch Tray', '48 Lạch Tray, Ngô Quyền, Hải Phòng', '08:00 - 22:00', '0912345678', 'lachtray.dooffood@gmail.com', 'active'),
+('Cửa hàng 2 - Doof Food Minh Khai', '27 Minh Khai, Hồng Bàng, Hải Phòng', '08:00 - 22:00', '0912345679', 'minhkhai.dooffood@gmail.com', 'active');
 
 INSERT INTO tb_foods (food_name, food_category, food_tag, food_desc, food_address, food_price, food_image, food_options) VALUES
 ('Hamburger bò phô mai', 'do-an-vat', 'Best seller của quán', 'Thịt bò, phô mai cheddar, rau xà lách, cà chua và sốt đặc biệt.', '27 Minh Khai, Quận Hồng Bàng, Hải Phòng', 65000, 'anh html/images/59-620x620-3.jpg', 'Tiêu chuẩn:65000|Cỡ lớn:85000|Cỡ nhỏ:45000'),

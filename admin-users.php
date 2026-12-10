@@ -24,7 +24,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $e_check = validate_gmail($_POST['email'] ?? '', false);
         $member_rank = $_POST['member_rank'] ?? 'Không hạng';
         $role = ($_POST['role'] ?? 'user') === 'admin' ? 'admin' : 'user';
-        $status = ($_POST['status'] ?? 'active') === 'locked' ? 'locked' : 'active';
+        $raw_status = $_POST['status'] ?? 'active';
+        $status = in_array($raw_status, ['active', 'locked', 'inactive'], true) ? $raw_status : 'active';
 
         if ($uid === (int)$_SESSION['user']['user_id']) {
             $role = 'admin';
@@ -61,9 +62,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($action === 'delete_user' && $uid > 0) {
         $del_err = '';
         if (admin_delete_user($uid, $del_err)) {
-            $msg_ok = 'Đã xóa tài khoản #' . $uid . '.';
+            $msg_ok = 'Đã vô hiệu hóa tài khoản #' . $uid . ' (xóa mềm)!';
         } else {
-            $msg_err = $del_err ?: 'Không thể xóa tài khoản.';
+            $msg_err = $del_err ?: 'Không thể vô hiệu hóa tài khoản.';
         }
     }
 }
@@ -133,6 +134,7 @@ ob_start();
                     <select name="status" style="width:100%;">
                         <option value="active" <?= ($edit_user['status'] ?? 'active') === 'active' ? 'selected' : '' ?>>Đang hoạt động (active)</option>
                         <option value="locked" <?= ($edit_user['status'] ?? '') === 'locked' ? 'selected' : '' ?>>Đã khóa (locked)</option>
+                        <option value="inactive" <?= ($edit_user['status'] ?? '') === 'inactive' ? 'selected' : '' ?>>Ngừng hoạt động (inactive)</option>
                     </select>
                 </div>
                 <div style="grid-column:1 / -1;display:flex;gap:10px;">
@@ -194,18 +196,19 @@ ob_start();
                                 </span>
                             </td>
                             <td>
-                                <span class="badge <?= ($u['status'] ?? 'active') === 'locked' ? 'badge-locked' : 'badge-active' ?>">
-                                    <?= ($u['status'] ?? 'active') === 'locked' ? 'Đã khóa' : 'Hoạt động' ?>
+                                <?php $ust = $u['status'] ?? 'active'; ?>
+                                <span class="badge <?= $ust === 'locked' ? 'badge-locked' : ($ust === 'inactive' ? 'badge-cancel' : 'badge-active') ?>">
+                                    <?= $ust === 'locked' ? 'Đã khóa' : ($ust === 'inactive' ? 'Ngừng hoạt động' : 'Hoạt động') ?>
                                 </span>
                             </td>
                             <td>
                                 <div style="display:flex;gap:6px;flex-wrap:wrap;">
                                     <a href="admin-users.php?edit_id=<?= (int)$u['user_id'] ?>" class="btn-edit-sm"><i class="fa-solid fa-pen"></i> Sửa</a>
-                                    <?php if ((int)$u['user_id'] !== (int)$_SESSION['user']['user_id']): ?>
+                                    <?php if ((int)$u['user_id'] !== (int)$_SESSION['user']['user_id'] && ($u['status'] ?? 'active') !== 'inactive'): ?>
                                         <form method="post" action="admin-users.php" style="margin:0;">
                                             <input type="hidden" name="action" value="delete_user">
                                             <input type="hidden" name="user_id" value="<?= (int)$u['user_id'] ?>">
-                                            <button type="submit" class="btn-danger-sm" onclick="return confirm('Xóa tài khoản này?');"><i class="fa-solid fa-trash"></i> Xóa</button>
+                                            <button type="submit" class="btn-danger-sm" onclick="return confirm('Vô hiệu hóa (xóa mềm) tài khoản này?');"><i class="fa-solid fa-user-slash"></i> Vô hiệu hóa</button>
                                         </form>
                                     <?php endif; ?>
                                 </div>

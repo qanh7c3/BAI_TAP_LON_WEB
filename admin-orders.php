@@ -13,18 +13,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (isset($_POST['update_status'])) {
         $oid = (int)($_POST['order_id'] ?? 0);
         $new_status = trim((string)($_POST['new_status'] ?? ''));
-        if ($oid > 0 && update_order_status($oid, $new_status)) {
+        $upd_err = '';
+        if ($oid > 0 && update_order_status($oid, $new_status, $upd_err)) {
             $msg_ok = 'Đã cập nhật trạng thái đơn đồ ăn #' . $oid . ' thành "' . $new_status . '".';
         } else {
-            $msg_err = 'Không thể cập nhật trạng thái đơn đồ ăn.';
+            $msg_err = $upd_err ?: 'Không thể cập nhật trạng thái đơn đồ ăn.';
         }
     } elseif (isset($_POST['update_catering_status'])) {
         $cid = (int)($_POST['catering_id'] ?? 0);
         $new_c_status = trim((string)($_POST['new_catering_status'] ?? ''));
-        if ($cid > 0 && update_catering_status($cid, $new_c_status)) {
+        $upd_err = '';
+        if ($cid > 0 && update_catering_status($cid, $new_c_status, $upd_err)) {
             $msg_ok = 'Đã cập nhật trạng thái đơn đặt tiệc #' . $cid . ' thành "' . $new_c_status . '".';
         } else {
-            $msg_err = 'Không thể cập nhật trạng thái đơn đặt tiệc.';
+            $msg_err = $upd_err ?: 'Không thể cập nhật trạng thái đơn đặt tiệc.';
         }
     }
 }
@@ -116,7 +118,8 @@ ob_start();
                                 </td>
                                 <td>
                                     <strong style="color:#ee4d2d;"><?= number_format((int)$o['total_amount'], 0, ',', '.') ?>đ</strong><br>
-                                    <small>PT: <?= htmlspecialchars($o['payment_method']) ?></small>
+                                    <small>PT: <?= htmlspecialchars(format_payment_method($o['payment_method'])) ?></small>
+                                    <br><small>Ship: <?= ((int)($o['shipping_fee'] ?? 0) === 0) ? 'Miễn phí' : number_format((int)$o['shipping_fee'], 0, ',', '.') . 'đ' ?></small>
                                     <?php if ((int)$o['discount_amount'] > 0): ?>
                                         <br><small style="color:#16a34a;">Giảm: -<?= number_format((int)$o['discount_amount'], 0, ',', '.') ?>đ</small>
                                     <?php endif; ?>
@@ -125,15 +128,20 @@ ob_start();
                                     <span class="badge <?= get_order_badge_class($o['order_status']) ?>"><?= htmlspecialchars($o['order_status']) ?></span>
                                 </td>
                                 <td>
-                                    <form method="post" action="admin-orders.php" style="display:flex;gap:6px;align-items:center;margin:0;">
-                                        <input type="hidden" name="order_id" value="<?= (int)$o['order_id'] ?>">
-                                        <select name="new_status" style="padding:6px 8px;font-size:13px;">
-                                            <?php foreach ($statuses as $st): ?>
-                                                <option value="<?= htmlspecialchars($st) ?>" <?= $o['order_status'] === $st ? 'selected' : '' ?>><?= htmlspecialchars($st) ?></option>
-                                            <?php endforeach; ?>
-                                        </select>
-                                        <button type="submit" name="update_status" value="1" class="btn-primary-sm">Lưu</button>
-                                    </form>
+                                    <?php $next_opts = get_next_order_statuses($o['order_status']); ?>
+                                    <?php if (count($next_opts) <= 1): ?>
+                                        <span class="badge badge-user" style="background:#f1f5f9;color:#64748b;">Đã khóa (trạng thái cuối)</span>
+                                    <?php else: ?>
+                                        <form method="post" action="admin-orders.php" style="display:flex;gap:6px;align-items:center;margin:0;">
+                                            <input type="hidden" name="order_id" value="<?= (int)$o['order_id'] ?>">
+                                            <select name="new_status" style="padding:6px 8px;font-size:13px;">
+                                                <?php foreach ($next_opts as $st): ?>
+                                                    <option value="<?= htmlspecialchars($st) ?>" <?= $o['order_status'] === $st ? 'selected' : '' ?>><?= htmlspecialchars($st) ?></option>
+                                                <?php endforeach; ?>
+                                            </select>
+                                            <button type="submit" name="update_status" value="1" class="btn-primary-sm">Lưu</button>
+                                        </form>
+                                    <?php endif; ?>
                                 </td>
                             </tr>
                         <?php endforeach; ?>
@@ -176,30 +184,38 @@ ob_start();
                                     <strong><?= (int)$c['meal_quantity'] ?> suất</strong>
                                 </td>
                                 <td>
-                                    <strong><?= htmlspecialchars($c['serve_date']) ?></strong><br>
+                                    <strong><?= htmlspecialchars($c['serve_date']) ?> <?= htmlspecialchars($c['serve_time'] ?? '') ?></strong><br>
                                     <small><?= htmlspecialchars($c['location']) ?></small>
                                     <?php if (!empty($c['note'])): ?>
                                         <br><small style="color:#64748b;">Ghi chú: <?= htmlspecialchars($c['note']) ?></small>
                                     <?php endif; ?>
                                 </td>
                                 <td>
-                                    Tổng: <?= number_format((int)$c['estimated_total'], 0, ',', '.') ?>đ<br>
-                                    Cọc 30%: <strong style="color:#16a34a;"><?= number_format((int)$c['deposit_amount'], 0, ',', '.') ?>đ</strong>
-                                    <br><small><?= htmlspecialchars($c['payment_method'] ?: 'Chuyển khoản QR') ?></small>
+                                    Tổng: <?= number_format((int)$c['estimated_total'], 0, ',', '.') ?>đ
+                                    <?php if ((int)($c['discount_amount'] ?? 0) > 0): ?>
+                                        <br><small style="color:#16a34a;">Giảm TV: -<?= number_format((int)$c['discount_amount'], 0, ',', '.') ?>đ</small>
+                                    <?php endif; ?>
+                                    <br>Cọc 30%: <strong style="color:#16a34a;"><?= number_format((int)$c['deposit_amount'], 0, ',', '.') ?>đ</strong>
+                                    <br><small><?= htmlspecialchars(format_payment_method($c['payment_method'] ?: 'QR')) ?></small>
                                 </td>
                                 <td>
                                     <span class="badge <?= get_catering_badge_class($c['catering_status']) ?>"><?= htmlspecialchars($c['catering_status']) ?></span>
                                 </td>
                                 <td>
-                                    <form method="post" action="admin-orders.php#catering-sec" style="display:flex;gap:6px;align-items:center;margin:0;">
-                                        <input type="hidden" name="catering_id" value="<?= (int)$c['catering_id'] ?>">
-                                        <select name="new_catering_status" style="padding:6px 8px;font-size:13px;">
-                                            <?php foreach ($cat_statuses as $cst): ?>
-                                                <option value="<?= htmlspecialchars($cst) ?>" <?= $c['catering_status'] === $cst ? 'selected' : '' ?>><?= htmlspecialchars($cst) ?></option>
-                                            <?php endforeach; ?>
-                                        </select>
-                                        <button type="submit" name="update_catering_status" value="1" class="btn-primary-sm">Lưu</button>
-                                    </form>
+                                    <?php $next_c_opts = get_next_catering_statuses($c['catering_status']); ?>
+                                    <?php if (count($next_c_opts) <= 1): ?>
+                                        <span class="badge badge-user" style="background:#f1f5f9;color:#64748b;">Đã khóa (trạng thái cuối)</span>
+                                    <?php else: ?>
+                                        <form method="post" action="admin-orders.php#catering-sec" style="display:flex;gap:6px;align-items:center;margin:0;">
+                                            <input type="hidden" name="catering_id" value="<?= (int)$c['catering_id'] ?>">
+                                            <select name="new_catering_status" style="padding:6px 8px;font-size:13px;">
+                                                <?php foreach ($next_c_opts as $cst): ?>
+                                                    <option value="<?= htmlspecialchars($cst) ?>" <?= $c['catering_status'] === $cst ? 'selected' : '' ?>><?= htmlspecialchars($cst) ?></option>
+                                                <?php endforeach; ?>
+                                            </select>
+                                            <button type="submit" name="update_catering_status" value="1" class="btn-primary-sm">Lưu</button>
+                                        </form>
+                                    <?php endif; ?>
                                 </td>
                             </tr>
                         <?php endforeach; ?>

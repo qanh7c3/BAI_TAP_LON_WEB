@@ -83,7 +83,7 @@ ob_start();
             <p>Phân quyền Admin/Khách hàng, chỉnh hạng thành viên, khóa/mở khóa tài khoản và đặt lại mật khẩu.</p>
         </div>
         <div class="admin-banner-actions">
-            <a href="admin-requests.php" class="btn-white-outline"><i class="fa-solid fa-key"></i> Yêu cầu đổi MK</a>
+            <a href="admin-dashboard.php" class="btn-white-outline"><i class="fa-solid fa-arrow-left"></i> Về Tổng quan</a>
         </div>
     </section>
 

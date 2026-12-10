@@ -14,7 +14,6 @@ $users = get_all_users('');
 $caterings = get_all_catering();
 $pending_qr = get_qr_requests('pending');
 $approved_qr = get_qr_requests('approved');
-$pending_pw = get_password_requests('pending');
 
 $customer_count = 0;
 foreach ($users as $u) {
@@ -77,7 +76,7 @@ ob_start();
         </div>
         <div class="admin-banner-actions">
             <a href="food-add.php" class="btn-white-outline"><i class="fa-solid fa-plus"></i> Thêm món ăn</a>
-            <a href="admin-requests.php" class="btn-white-outline"><i class="fa-solid fa-key"></i> Duyệt mã & Mật khẩu</a>
+            <a href="admin-requests.php" class="btn-white-outline"><i class="fa-solid fa-key"></i> Quản lý mã xác thực</a>
         </div>
     </section>
 
@@ -137,7 +136,7 @@ ob_start();
             <div class="stat-meta">
                 <h3>Doanh thu đơn hoàn thành</h3>
                 <div class="stat-num" style="color:#ee4d2d;"><?= number_format($completed_revenue, 0, ',', '.') ?>đ</div>
-                <small>Đơn hoàn thành: <?= $order_completed ?> | Chờ duyệt: <?= count($pending_qr) + count($pending_pw) ?></small>
+                <small>Đơn hoàn thành: <?= $order_completed ?> | Chờ duyệt QR: <?= count($pending_qr) ?></small>
             </div>
         </div>
     </section>

@@ -90,7 +90,7 @@ ob_start();
         </p>
 
         <?php if ($order_error): ?>
-            <p style="color:red; margin-top:10px;"><?= htmlspecialchars($order_error) ?></p>
+            <div class="alert alert-error"><?= htmlspecialchars($order_error) ?></div>
         <?php endif; ?>
 
         <?php if (!empty($found_order)): ?>

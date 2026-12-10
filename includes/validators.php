@@ -223,31 +223,68 @@ function get_rank_discount_rate($rank) {
     return $rates[$rank] ?? 0.0;
 }
 
+function get_membership_billing_cycles() {
+    return [
+        '1m'  => ['label' => '1 tháng',           'months' => 1,  'discount' => 0.00],
+        '3m'  => ['label' => '3 tháng',           'months' => 3,  'discount' => 0.05],
+        '5m'  => ['label' => '5 tháng',           'months' => 5,  'discount' => 0.08],
+        '6m'  => ['label' => '6 tháng',           'months' => 6,  'discount' => 0.10],
+        '7m'  => ['label' => '7 tháng',           'months' => 7,  'discount' => 0.10],
+        '8m'  => ['label' => '8 tháng',           'months' => 8,  'discount' => 0.12],
+        '10m' => ['label' => '10 tháng',          'months' => 10, 'discount' => 0.15],
+        '1y'  => ['label' => '1 năm (12 tháng)',  'months' => 12, 'discount' => 0.17],
+        '2y'  => ['label' => '2 năm (24 tháng)',  'months' => 24, 'discount' => 0.21],
+        '3y'  => ['label' => '3 năm (36 tháng)',  'months' => 36, 'discount' => 0.25]
+    ];
+}
+
 function normalize_billing_cycle($cycle) {
     $c = strtolower(trim((string)$cycle));
-    return ($c === 'yearly' || $c === 'year' || $c === 'nam') ? 'yearly' : 'monthly';
+    if ($c === 'monthly' || $c === 'month' || $c === 'thang') {
+        return '1m';
+    }
+    if ($c === 'yearly' || $c === 'year' || $c === 'nam') {
+        return '1y';
+    }
+    $cycles = get_membership_billing_cycles();
+    return isset($cycles[$c]) ? $c : '1m';
 }
 
 function format_billing_cycle($cycle) {
-    return normalize_billing_cycle($cycle) === 'yearly' ? 'Theo năm' : 'Theo tháng';
+    $norm = normalize_billing_cycle($cycle);
+    $cycles = get_membership_billing_cycles();
+    return $cycles[$norm]['label'] ?? '1 tháng';
 }
 
-function get_membership_price($rank, $billing_cycle = 'monthly') {
-    $cycle = normalize_billing_cycle($billing_cycle);
-    $monthly = [
+function calculate_membership_expiry($cycle) {
+    $norm = normalize_billing_cycle($cycle);
+    $cycles = get_membership_billing_cycles();
+    $months = max(1, (int)($cycles[$norm]['months'] ?? 1));
+    return date('Y-m-d H:i:s', strtotime('+' . $months . ' months'));
+}
+
+function get_membership_price($rank, $billing_cycle = '1m') {
+    $base_monthly = [
         'Không hạng' => 0,
         'Bạc' => 49000,
         'Vàng' => 99000,
         'Kim Cương' => 199000
     ];
-    $yearly = [
-        'Không hạng' => 0,
-        'Bạc' => 490000,
-        'Vàng' => 990000,
-        'Kim Cương' => 1990000
-    ];
-    $table = ($cycle === 'yearly') ? $yearly : $monthly;
-    return $table[$rank] ?? 0;
+    $base = (int)($base_monthly[$rank] ?? 0);
+    if ($base <= 0) {
+        return 0;
+    }
+    $norm = normalize_billing_cycle($billing_cycle);
+    if ($norm === '1m') {
+        return $base;
+    }
+    if ($norm === '1y') {
+        return $base * 10;
+    }
+    $cycles = get_membership_billing_cycles();
+    $months = (int)($cycles[$norm]['months'] ?? 1);
+    $discount = (float)($cycles[$norm]['discount'] ?? 0.0);
+    return (int)(round(($base * $months * (1 - $discount)) / 1000) * 1000);
 }
 
 function estimate_order_times($address, $total_qty = 1) {

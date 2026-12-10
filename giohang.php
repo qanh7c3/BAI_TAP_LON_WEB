@@ -212,6 +212,9 @@ ob_start();
                 </ul>
             </div>
         <?php endif; ?>
+        <?php if (!empty($errors)): ?>
+            <div class="alert alert-error"><?= implode('<br>', array_map('htmlspecialchars', array_values($errors))) ?></div>
+        <?php endif; ?>
         <?php if ($cart_err): ?>
             <div class="alert alert-error"><?= htmlspecialchars($cart_err) ?></div>
         <?php endif; ?>
@@ -549,26 +552,23 @@ function requestOrderCode(btn) {
     fetch('api-payment-code.php', { method: 'POST', body: fd })
         .then(function(r) { return r.json(); })
         .then(function(res) {
+            if (st) st.innerText = '';
             if (res.ok) {
-                st.className = 'code-status-msg ok';
-                st.innerText = res.message;
+                if (window.showAppAlert) showAppAlert('success', 'Đã gửi mã xác nhận', res.message);
                 startSendCodeCooldown(btn, res.cooldown || 10, defaultHtml);
             } else if (res.cooldown_remaining) {
-                st.className = 'code-status-msg err';
-                st.innerText = res.error;
+                if (window.showAppAlert) showAppAlert('warning', 'Vui lòng chờ gửi lại', res.error);
                 startSendCodeCooldown(btn, res.cooldown_remaining, defaultHtml);
             } else {
                 btn.disabled = false;
                 btn.innerHTML = defaultHtml;
-                st.className = 'code-status-msg err';
-                st.innerText = res.error || 'Không thể gửi mã xác nhận.';
+                if (window.showAppAlert) showAppAlert('error', 'Không thể gửi mã xác nhận', res.error || 'Không thể gửi mã xác nhận.');
             }
         })
         .catch(function() {
             btn.disabled = false;
             btn.innerHTML = defaultHtml;
-            st.className = 'code-status-msg err';
-            st.innerText = 'Lỗi kết nối khi gửi mã.';
+            if (window.showAppAlert) showAppAlert('error', 'Lỗi kết nối', 'Lỗi kết nối khi gửi mã.');
         });
 }
 </script>

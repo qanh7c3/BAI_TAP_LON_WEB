@@ -107,5 +107,80 @@ if (!empty($_SESSION['cart'])) {
             <p>&copy; 2026 Doof Food. Bản quyền thuộc về website.</p>
         </div>
     </footer>
+
+    <div id="app-global-modal" class="app-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="app-modal-title" onclick="if(event.target===this) closeAppAlert();">
+        <div class="app-modal-box">
+            <button type="button" class="app-modal-close" aria-label="Đóng thông báo" onclick="closeAppAlert()">&times;</button>
+            <div id="app-modal-icon" class="app-modal-icon success"><i class="fa-solid fa-circle-check"></i></div>
+            <h3 id="app-modal-title" class="app-modal-title">Thông báo</h3>
+            <div id="app-modal-body" class="app-modal-body"></div>
+            <button type="button" id="app-modal-ok" class="app-modal-btn success" onclick="closeAppAlert()">Đã hiểu</button>
+        </div>
+    </div>
+
+    <script>
+    (function() {
+        var iconMap = {
+            success: '<i class="fa-solid fa-circle-check"></i>',
+            error: '<i class="fa-solid fa-triangle-exclamation"></i>',
+            warning: '<i class="fa-solid fa-circle-exclamation"></i>'
+        };
+        var titleMap = {
+            success: 'Thông báo thành công',
+            error: 'Cảnh báo / Lỗi xác thực',
+            warning: 'Cảnh báo hệ thống'
+        };
+
+        window.showAppAlert = function(type, title, messageHtml) {
+            var t = (type === 'error' || type === 'warning' || type === 'success') ? type : 'success';
+            var modal = document.getElementById('app-global-modal');
+            var iconEl = document.getElementById('app-modal-icon');
+            var titleEl = document.getElementById('app-modal-title');
+            var bodyEl = document.getElementById('app-modal-body');
+            var okBtn = document.getElementById('app-modal-ok');
+            if (!modal || !bodyEl) return;
+
+            iconEl.className = 'app-modal-icon ' + t;
+            iconEl.innerHTML = iconMap[t];
+            titleEl.textContent = title || titleMap[t];
+            bodyEl.innerHTML = messageHtml || '';
+            okBtn.className = 'app-modal-btn ' + t;
+            modal.classList.add('active');
+        };
+
+        window.closeAppAlert = function() {
+            var modal = document.getElementById('app-global-modal');
+            if (modal) modal.classList.remove('active');
+        };
+
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') {
+                window.closeAppAlert();
+            }
+        });
+
+        document.addEventListener('DOMContentLoaded', function() {
+            var alerts = document.querySelectorAll('.alert-success, .alert-error, .alert-warning');
+            if (!alerts || alerts.length === 0) return;
+            var pickedType = 'success';
+            var chunks = [];
+            alerts.forEach(function(el) {
+                if (el.getAttribute('data-inline-keep') === '1') return;
+                var html = (el.innerHTML || '').trim();
+                if (!html) return;
+                if (el.classList.contains('alert-error')) {
+                    pickedType = 'error';
+                } else if (el.classList.contains('alert-warning') && pickedType !== 'error') {
+                    pickedType = 'warning';
+                }
+                chunks.push('<div style="margin-bottom:8px;">' + html + '</div>');
+                el.style.display = 'none';
+            });
+            if (chunks.length > 0) {
+                window.showAppAlert(pickedType, titleMap[pickedType], chunks.join(''));
+            }
+        });
+    })();
+    </script>
 </body>
 </html>

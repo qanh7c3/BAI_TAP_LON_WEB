@@ -11,7 +11,17 @@ $phone = '';
 $email = '';
 $preselect_rank = trim((string)($_GET['rank'] ?? 'Không hạng'));
 $member_rank = in_array($preselect_rank, get_allowed_ranks(), true) ? $preselect_rank : 'Không hạng';
-$billing_cycle = normalize_billing_cycle($_GET['cycle'] ?? 'monthly');
+$billing_cycle = normalize_billing_cycle($_GET['cycle'] ?? '1m');
+$all_cycles = get_membership_billing_cycles();
+$reg_price_matrix = [];
+foreach ($all_cycles as $ck => $cv) {
+    $reg_price_matrix[$ck] = [
+        'Không hạng' => 0,
+        'Bạc' => get_membership_price('Bạc', $ck),
+        'Vàng' => get_membership_price('Vàng', $ck),
+        'Kim Cương' => get_membership_price('Kim Cương', $ck)
+    ];
+}
 $reg_payment_method = '';
 $payment_verify_code = '';
 
@@ -21,7 +31,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $p_check = validate_vn_phone($_POST['phone'] ?? '');
     $e_check = validate_gmail($_POST['email'] ?? '', true);
     $selected_rank = trim((string)($_POST['member_rank'] ?? 'Không hạng'));
-    $billing_cycle = normalize_billing_cycle($_POST['billing_cycle'] ?? 'monthly');
+    $billing_cycle = normalize_billing_cycle($_POST['billing_cycle'] ?? '1m');
     $reg_payment_method = trim((string)($_POST['reg_payment_method'] ?? ''));
     $payment_verify_code = trim((string)($_POST['payment_verify_code'] ?? ''));
     $password = $_POST['password'] ?? '';
@@ -149,22 +159,27 @@ ob_start();
 
             <label for="member_rank">Hạng thành viên mong muốn:</label>
             <select id="member_rank" name="member_rank" onchange="toggleRankPaymentCard()">
-                <option value="Không hạng" data-monthly="0" data-yearly="0" <?= $member_rank === 'Không hạng' ? 'selected' : '' ?>>Không hạng - Miễn phí (0đ)</option>
-                <option value="Bạc" data-monthly="49000" data-yearly="490000" <?= $member_rank === 'Bạc' ? 'selected' : '' ?>>Thành viên Bạc - 49.000đ/tháng hoặc 490.000đ/năm (Giảm 5%)</option>
-                <option value="Vàng" data-monthly="99000" data-yearly="990000" <?= $member_rank === 'Vàng' ? 'selected' : '' ?>>Thành viên Vàng - 99.000đ/tháng hoặc 990.000đ/năm (Giảm 10%)</option>
-                <option value="Kim Cương" data-monthly="199000" data-yearly="1990000" <?= $member_rank === 'Kim Cương' ? 'selected' : '' ?>>Thành viên Kim Cương - 199.000đ/tháng hoặc 1.990.000đ/năm (Giảm 15%)</option>
+                <option value="Không hạng" <?= $member_rank === 'Không hạng' ? 'selected' : '' ?>>Không hạng - Miễn phí (0đ)</option>
+                <option value="Bạc" <?= $member_rank === 'Bạc' ? 'selected' : '' ?>>Thành viên Bạc - từ 49.000đ/tháng (Giảm 5%)</option>
+                <option value="Vàng" <?= $member_rank === 'Vàng' ? 'selected' : '' ?>>Thành viên Vàng - từ 99.000đ/tháng (Giảm 10%)</option>
+                <option value="Kim Cương" <?= $member_rank === 'Kim Cương' ? 'selected' : '' ?>>Thành viên Kim Cương - từ 199.000đ/tháng (Giảm 15%)</option>
             </select>
 
             <div id="rank-payment-box" class="payment-verify-card" style="display:none;">
                 <h4><i class="fa-solid fa-shield-halved"></i> Xác thực thanh toán phí hạng: <span id="rank-fee-display">0đ</span></h4>
                 <p style="margin:0 0 10px;font-size:13px;color:#555;">
-                    Để kích hoạt hạng trả phí ngay khi đăng ký, vui lòng chọn chu kỳ thanh toán & Chuyển khoản QR, sau đó nhập mã 6 số từ Admin. Nếu bỏ trống thanh toán, tài khoản mặc định là <strong>Không hạng</strong>. (Lưu ý: Hạng thành viên đã đăng ký nếu hủy giữa chừng sẽ không được hoàn tiền.)
+                    Để kích hoạt hạng trả phí ngay khi đăng ký, vui lòng chọn thời hạn & Chuyển khoản QR, sau đó nhập mã 6 số từ Admin. Nếu bỏ trống thanh toán, tài khoản mặc định là <strong>Không hạng</strong>. (Lưu ý: Hạng thành viên đã đăng ký nếu hủy giữa chừng sẽ không được hoàn tiền.)
                 </p>
 
-                <label for="billing_cycle">Chu kỳ đăng ký:</label>
+                <label for="billing_cycle">Thời hạn đăng ký:</label>
                 <select id="billing_cycle" name="billing_cycle" onchange="toggleRankPaymentCard()">
-                    <option value="monthly" <?= $billing_cycle === 'monthly' ? 'selected' : '' ?>>Theo tháng (1 tháng)</option>
-                    <option value="yearly" <?= $billing_cycle === 'yearly' ? 'selected' : '' ?>>Theo năm (12 tháng — tiết kiệm 2 tháng)</option>
+                    <?php foreach ($all_cycles as $ck => $cv):
+                        $disc_pct = (int)round(((float)$cv['discount']) * 100);
+                    ?>
+                        <option value="<?= htmlspecialchars($ck) ?>" <?= $billing_cycle === $ck ? 'selected' : '' ?>>
+                            <?= htmlspecialchars($cv['label']) ?><?= $disc_pct > 0 ? " (Tiết kiệm {$disc_pct}%)" : '' ?>
+                        </option>
+                    <?php endforeach; ?>
                 </select>
 
                 <label for="reg_payment_method">Phương thức thanh toán:</label>
@@ -206,18 +221,18 @@ ob_start();
 </main>
 
 <script>
+var regPriceMatrix = <?= json_encode($reg_price_matrix, JSON_UNESCAPED_UNICODE) ?>;
+
 function toggleRankPaymentCard() {
-    var sel = document.getElementById('member_rank');
+    var rank = document.getElementById('member_rank').value;
     var box = document.getElementById('rank-payment-box');
     var cycleEl = document.getElementById('billing_cycle');
-    var cycle = cycleEl ? cycleEl.value : 'monthly';
-    var opt = sel.options[sel.selectedIndex];
-    var attr = (cycle === 'yearly') ? 'data-yearly' : 'data-monthly';
-    var price = parseInt(opt.getAttribute(attr) || '0', 10);
+    var cycle = cycleEl ? cycleEl.value : '1m';
+    var cycleText = cycleEl ? cycleEl.options[cycleEl.selectedIndex].text.split(' (')[0] : '1 tháng';
+    var price = (regPriceMatrix[cycle] && regPriceMatrix[cycle][rank]) ? regPriceMatrix[cycle][rank] : 0;
     if (price > 0) {
         box.style.display = 'block';
-        var suffix = (cycle === 'yearly') ? ' / năm' : ' / tháng';
-        var formatted = price.toLocaleString('vi-VN') + 'đ' + suffix;
+        var formatted = price.toLocaleString('vi-VN') + 'đ / ' + cycleText;
         document.getElementById('rank-fee-display').innerText = formatted;
         document.getElementById('reg-qr-amount').innerText = price.toLocaleString('vi-VN') + 'đ';
     } else {
@@ -259,8 +274,7 @@ function requestRegisterPaymentCode(btn) {
     var method = document.getElementById('reg_payment_method').value;
     var rank = document.getElementById('member_rank').value;
     if (!method) {
-        statusEl.className = 'code-status-msg err';
-        statusEl.innerText = 'Vui lòng chọn phương thức thanh toán trong danh sách trước.';
+        if (window.showAppAlert) showAppAlert('warning', 'Thiếu phương thức thanh toán', 'Vui lòng chọn phương thức thanh toán trong danh sách trước.');
         return;
     }
     btn.disabled = true;
@@ -270,7 +284,7 @@ function requestRegisterPaymentCode(btn) {
     fd.append('request_type', 'register_membership');
     fd.append('payment_method', method);
     fd.append('target_rank', rank);
-    fd.append('billing_cycle', document.getElementById('billing_cycle').value || 'monthly');
+    fd.append('billing_cycle', document.getElementById('billing_cycle').value || '1m');
     fd.append('customer_name', document.getElementById('fullname').value || 'Khách đăng ký mới');
     fd.append('customer_phone', document.getElementById('phone').value || '');
     fd.append('customer_email', document.getElementById('email').value || '');
@@ -278,26 +292,23 @@ function requestRegisterPaymentCode(btn) {
     fetch('api-payment-code.php', { method: 'POST', body: fd })
         .then(function(r) { return r.json(); })
         .then(function(res) {
+            if (statusEl) statusEl.innerText = '';
             if (res.ok) {
-                statusEl.className = 'code-status-msg ok';
-                statusEl.innerText = res.message;
+                if (window.showAppAlert) showAppAlert('success', 'Đã gửi mã xác nhận', res.message);
                 startSendCodeCooldown(btn, res.cooldown || 10, defaultHtml);
             } else if (res.cooldown_remaining) {
-                statusEl.className = 'code-status-msg err';
-                statusEl.innerText = res.error;
+                if (window.showAppAlert) showAppAlert('warning', 'Vui lòng chờ gửi lại', res.error);
                 startSendCodeCooldown(btn, res.cooldown_remaining, defaultHtml);
             } else {
                 btn.disabled = false;
                 btn.innerHTML = defaultHtml;
-                statusEl.className = 'code-status-msg err';
-                statusEl.innerText = res.error || 'Không thể gửi mã xác nhận.';
+                if (window.showAppAlert) showAppAlert('error', 'Không thể gửi mã xác nhận', res.error || 'Không thể gửi mã xác nhận.');
             }
         })
         .catch(function() {
             btn.disabled = false;
             btn.innerHTML = defaultHtml;
-            statusEl.className = 'code-status-msg err';
-            statusEl.innerText = 'Lỗi kết nối máy chủ khi gửi mã.';
+            if (window.showAppAlert) showAppAlert('error', 'Lỗi kết nối', 'Lỗi kết nối máy chủ khi gửi mã.');
         });
 }
 

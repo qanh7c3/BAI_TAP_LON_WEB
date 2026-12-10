@@ -34,10 +34,10 @@ ob_start();
         <?php elseif (isset($_GET['registered']) && $_GET['registered'] === 'no_payment'): ?>
             <div class="alert alert-success">Đăng ký thành công! Do bạn chưa thanh toán phí nâng hạng nên tài khoản được khởi tạo ở mức <strong>Không hạng</strong>. Vui lòng đăng nhập.</div>
         <?php elseif (!empty($_GET['registered'])): ?>
-            <p style="color:green">Đăng ký thành công! Vui lòng đăng nhập.</p>
+            <div class="alert alert-success">Đăng ký thành công! Vui lòng đăng nhập.</div>
         <?php endif; ?>
         <?php if ($error): ?>
-            <p style="color:red"><?= htmlspecialchars($error) ?></p>
+            <div class="alert alert-error"><?= htmlspecialchars($error) ?></div>
         <?php endif; ?>
         <form method="post" action="login.php">
             <label for="username">Tên đăng nhập:</label>

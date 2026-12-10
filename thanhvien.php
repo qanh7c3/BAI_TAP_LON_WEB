@@ -15,21 +15,20 @@ $rank_levels = [
     'Kim Cương' => 3
 ];
 
-$rank_monthly_prices = [
-    'Bạc' => 49000,
-    'Vàng' => 99000,
-    'Kim Cương' => 199000
-];
-$rank_yearly_prices = [
-    'Bạc' => 490000,
-    'Vàng' => 990000,
-    'Kim Cương' => 1990000
-];
+$all_cycles = get_membership_billing_cycles();
+$rank_price_matrix = [];
+foreach ($all_cycles as $ck => $cv) {
+    $rank_price_matrix[$ck] = [
+        'Bạc' => get_membership_price('Bạc', $ck),
+        'Vàng' => get_membership_price('Vàng', $ck),
+        'Kim Cương' => get_membership_price('Kim Cương', $ck)
+    ];
+}
 
 $is_logged_in = is_logged_in();
 $current_user_id = $is_logged_in ? (int)$_SESSION['user']['user_id'] : 0;
 $current_rank = $is_logged_in ? ($_SESSION['user']['member_rank'] ?: 'Không hạng') : 'Không hạng';
-$current_cycle = $is_logged_in ? ($_SESSION['user']['member_billing_cycle'] ?? 'monthly') : 'monthly';
+$current_cycle = $is_logged_in ? normalize_billing_cycle($_SESSION['user']['member_billing_cycle'] ?? '1m') : '1m';
 $current_expires = $is_logged_in ? ($_SESSION['user']['member_expires_at'] ?? null) : null;
 $current_level = $rank_levels[$current_rank] ?? 0;
 
@@ -37,7 +36,7 @@ $message = '';
 $error = '';
 $open_popup = false;
 $popup_rank = '';
-$popup_cycle = 'monthly';
+$popup_cycle = '1m';
 $popup_verify_code = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -51,7 +50,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error = 'Tài khoản của bạn hiện đang ở mức Không hạng.';
         } elseif (cancel_member_rank($current_user_id)) {
             $current_rank = 'Không hạng';
-            $current_cycle = 'monthly';
+            $current_cycle = '1m';
             $current_expires = null;
             $current_level = 0;
             $message = 'Đã hủy hạng thành viên đang đăng ký. Tài khoản đã trở về mức Không hạng (phí đã thanh toán không được hoàn lại).';
@@ -60,7 +59,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     } elseif ($action === 'upgrade' || !empty($_POST['confirm_upgrade'])) {
         $target_rank = trim((string)($_POST['target_rank'] ?? ''));
-        $billing_cycle = normalize_billing_cycle($_POST['billing_cycle'] ?? 'monthly');
+        $billing_cycle = normalize_billing_cycle($_POST['billing_cycle'] ?? '1m');
         $pay_method = normalize_payment_method($_POST['pay_method'] ?? 'QR');
         $verify_code = trim((string)($_POST['payment_verify_code'] ?? ''));
         $popup_rank = $target_rank;
@@ -157,10 +156,13 @@ ob_start();
     <section class="member-section">
         <h2 style="text-align:center;margin-bottom:10px;">CÁC HẠNG THÀNH VIÊN</h2>
         <div style="text-align:center;margin-bottom:20px;">
-            <label for="display_cycle" style="font-weight:600;margin-right:8px;">Xem giá theo chu kỳ:</label>
-            <select id="display_cycle" onchange="switchMembershipCycle(this.value)" style="padding:7px 14px;border-radius:8px;border:1px solid #cbd5e1;font-weight:600;">
-                <option value="monthly">Theo tháng (1 tháng)</option>
-                <option value="yearly">Theo năm (12 tháng — tiết kiệm 2 tháng)</option>
+            <label for="display_cycle" style="font-weight:600;margin-right:8px;">Xem giá theo thời hạn:</label>
+            <select id="display_cycle" onchange="switchMembershipCycle(this.value)" style="padding:8px 14px;border-radius:8px;border:1px solid #cbd5e1;font-weight:600;">
+                <?php foreach ($all_cycles as $ck => $cv):
+                    $disc_pct = (int)round(((float)$cv['discount']) * 100);
+                ?>
+                    <option value="<?= htmlspecialchars($ck) ?>"><?= htmlspecialchars($cv['label']) ?><?= $disc_pct > 0 ? " (Tiết kiệm {$disc_pct}%)" : '' ?></option>
+                <?php endforeach; ?>
             </select>
         </div>
         <div class="member-list">
@@ -171,7 +173,7 @@ ob_start();
                     <p style="color:#ee4d2d; font-weight:bold; margin:4px 0;">★ Hạng hiện tại của bạn</p>
                 <?php endif; ?>
                 <p class="member-desc">Hạng thành viên cơ bản</p>
-                <p class="rank-price-label" data-monthly="49.000đ / tháng" data-yearly="490.000đ / năm" style="font-size:20px; font-weight:bold; color:#ee4d2d; margin:8px 0;">49.000đ / tháng</p>
+                <p class="rank-price-label" data-rank="Bạc" style="font-size:20px; font-weight:bold; color:#ee4d2d; margin:8px 0;">49.000đ / 1 tháng</p>
                 <div class="member-benefits">
                     <p>✓ Giảm giá 5% cho đơn hàng</p>
                     <p>✓ Tích lũy điểm thưởng</p>
@@ -195,7 +197,7 @@ ob_start();
                     <p style="color:#ee4d2d; font-weight:bold; margin:4px 0;">★ Hạng hiện tại của bạn</p>
                 <?php endif; ?>
                 <p class="member-desc">Hạng thành viên cao cấp</p>
-                <p class="rank-price-label" data-monthly="99.000đ / tháng" data-yearly="990.000đ / năm" style="font-size:20px; font-weight:bold; color:#ee4d2d; margin:8px 0;">99.000đ / tháng</p>
+                <p class="rank-price-label" data-rank="Vàng" style="font-size:20px; font-weight:bold; color:#ee4d2d; margin:8px 0;">99.000đ / 1 tháng</p>
                 <div class="member-benefits">
                     <p>✓ Giảm giá 10% cho đơn hàng</p>
                     <p>✓ Tích lũy điểm thưởng</p>
@@ -220,7 +222,7 @@ ob_start();
                     <p style="color:#ee4d2d; font-weight:bold; margin:4px 0;">★ Hạng hiện tại của bạn</p>
                 <?php endif; ?>
                 <p class="member-desc">Hạng thành viên đặc biệt</p>
-                <p class="rank-price-label" data-monthly="199.000đ / tháng" data-yearly="1.990.000đ / năm" style="font-size:20px; font-weight:bold; color:#ee4d2d; margin:8px 0;">199.000đ / tháng</p>
+                <p class="rank-price-label" data-rank="Kim Cương" style="font-size:20px; font-weight:bold; color:#ee4d2d; margin:8px 0;">199.000đ / 1 tháng</p>
                 <div class="member-benefits">
                     <p>✓ Giảm giá 15% cho đơn hàng</p>
                     <p>✓ Tích lũy điểm thưởng</p>
@@ -256,14 +258,19 @@ ob_start();
 
             <div class="order-summary">
                 <p style="margin:0;"><strong>Gói nâng cấp:</strong> Thành viên <span id="ten-goi"><?= htmlspecialchars($popup_rank) ?></span></p>
-                <p style="margin:6px 0 0;"><strong>Giá gói:</strong> <span id="gia-goi" style="color:#ee4d2d; font-weight:bold;"><?= $popup_rank ? number_format(get_membership_price($popup_rank, $popup_cycle), 0, ',', '.') . 'đ' . ($popup_cycle === 'yearly' ? ' / năm' : ' / tháng') : '' ?></span></p>
+                <p style="margin:6px 0 0;"><strong>Giá gói:</strong> <span id="gia-goi" style="color:#ee4d2d; font-weight:bold;"><?= $popup_rank ? number_format(get_membership_price($popup_rank, $popup_cycle), 0, ',', '.') . 'đ / ' . htmlspecialchars(format_billing_cycle($popup_cycle)) : '' ?></span></p>
             </div>
 
             <div class="form-group">
-                <label for="upgrade_billing_cycle">Chu kỳ đăng ký:</label>
+                <label for="upgrade_billing_cycle">Thời hạn đăng ký:</label>
                 <select id="upgrade_billing_cycle" name="billing_cycle" style="width:100%;" onchange="updateUpgradePrice()">
-                    <option value="monthly" <?= $popup_cycle === 'monthly' ? 'selected' : '' ?>>Theo tháng (1 tháng)</option>
-                    <option value="yearly" <?= $popup_cycle === 'yearly' ? 'selected' : '' ?>>Theo năm (12 tháng — tiết kiệm 2 tháng)</option>
+                    <?php foreach ($all_cycles as $ck => $cv):
+                        $disc_pct = (int)round(((float)$cv['discount']) * 100);
+                    ?>
+                        <option value="<?= htmlspecialchars($ck) ?>" <?= $popup_cycle === $ck ? 'selected' : '' ?>>
+                            <?= htmlspecialchars($cv['label']) ?><?= $disc_pct > 0 ? " (Tiết kiệm {$disc_pct}%)" : '' ?>
+                        </option>
+                    <?php endforeach; ?>
                 </select>
             </div>
 
@@ -297,32 +304,33 @@ ob_start();
 </div>
 
 <script>
-var rankPrices = {
-    monthly: { 'Bạc': 49000, 'Vàng': 99000, 'Kim Cương': 199000 },
-    yearly:  { 'Bạc': 490000, 'Vàng': 990000, 'Kim Cương': 1990000 }
-};
+var rankPrices = <?= json_encode($rank_price_matrix, JSON_UNESCAPED_UNICODE) ?>;
+var cycleLabels = <?= json_encode(array_map(function($c){ return $c['label']; }, $all_cycles), JSON_UNESCAPED_UNICODE) ?>;
 
 function switchMembershipCycle(cycle) {
+    var lbl = cycleLabels[cycle] || '1 tháng';
     document.querySelectorAll('.rank-price-label').forEach(function(el) {
-        el.innerText = el.getAttribute(cycle === 'yearly' ? 'data-yearly' : 'data-monthly');
+        var r = el.getAttribute('data-rank');
+        var p = (rankPrices[cycle] && rankPrices[cycle][r]) ? rankPrices[cycle][r] : 0;
+        el.innerText = Number(p).toLocaleString('vi-VN') + 'đ / ' + lbl;
     });
 }
 
 function goRegisterRank(rank) {
-    var cycle = document.getElementById('display_cycle').value || 'monthly';
+    var cycle = document.getElementById('display_cycle').value || '1m';
     window.location.href = 'dangky.php?rank=' + encodeURIComponent(rank) + '&cycle=' + encodeURIComponent(cycle);
 }
 
 function updateUpgradePrice() {
     var rank = document.getElementById('target_rank').value;
-    var cycle = document.getElementById('upgrade_billing_cycle').value || 'monthly';
+    var cycle = document.getElementById('upgrade_billing_cycle').value || '1m';
     var price = (rankPrices[cycle] && rankPrices[cycle][rank]) ? rankPrices[cycle][rank] : 0;
-    var suffix = (cycle === 'yearly') ? ' / năm' : ' / tháng';
-    document.getElementById('gia-goi').innerText = Number(price).toLocaleString('vi-VN') + 'đ' + suffix;
+    var lbl = cycleLabels[cycle] || '1 tháng';
+    document.getElementById('gia-goi').innerText = Number(price).toLocaleString('vi-VN') + 'đ / ' + lbl;
 }
 
 function moBangNangCap(rank) {
-    var cycle = document.getElementById('display_cycle').value || 'monthly';
+    var cycle = document.getElementById('display_cycle').value || '1m';
     document.getElementById('target_rank').value = rank;
     document.getElementById('ten-goi').innerText = rank;
     document.getElementById('upgrade_billing_cycle').value = cycle;
@@ -362,32 +370,29 @@ function requestUpgradeCode(btn) {
     var fd = new FormData();
     fd.append('request_type', 'upgrade_membership');
     fd.append('target_rank', document.getElementById('target_rank').value);
-    fd.append('billing_cycle', document.getElementById('upgrade_billing_cycle').value || 'monthly');
+    fd.append('billing_cycle', document.getElementById('upgrade_billing_cycle').value || '1m');
     fd.append('payment_method', 'QR');
 
     fetch('api-payment-code.php', { method: 'POST', body: fd })
         .then(function(r) { return r.json(); })
         .then(function(res) {
+            if (st) st.innerText = '';
             if (res.ok) {
-                st.className = 'code-status-msg ok';
-                st.innerText = res.message;
+                if (window.showAppAlert) showAppAlert('success', 'Đã gửi mã xác nhận', res.message);
                 startSendCodeCooldown(btn, res.cooldown || 10, defaultHtml);
             } else if (res.cooldown_remaining) {
-                st.className = 'code-status-msg err';
-                st.innerText = res.error;
+                if (window.showAppAlert) showAppAlert('warning', 'Vui lòng chờ gửi lại', res.error);
                 startSendCodeCooldown(btn, res.cooldown_remaining, defaultHtml);
             } else {
                 btn.disabled = false;
                 btn.innerHTML = defaultHtml;
-                st.className = 'code-status-msg err';
-                st.innerText = res.error || 'Không thể gửi mã xác nhận.';
+                if (window.showAppAlert) showAppAlert('error', 'Không thể gửi mã xác nhận', res.error || 'Không thể gửi mã xác nhận.');
             }
         })
         .catch(function() {
             btn.disabled = false;
             btn.innerHTML = defaultHtml;
-            st.className = 'code-status-msg err';
-            st.innerText = 'Lỗi kết nối khi gửi mã.';
+            if (window.showAppAlert) showAppAlert('error', 'Lỗi kết nối', 'Lỗi kết nối khi gửi mã.');
         });
 }
 </script>

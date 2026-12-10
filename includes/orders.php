@@ -1162,10 +1162,8 @@ function approve_qr_request($token, $admin_note = '', &$err = '') {
             if (get_rank_level($u_row['member_rank'] ?? 'Không hạng') >= get_rank_level($rank)) {
                 throw new Exception('Tài khoản này đã đạt hạng "' . $u_row['member_rank'] . '" (cao hơn hoặc bằng "' . $rank . '"), không thể duyệt nâng cấp ngược.');
             }
-            $cycle = normalize_billing_cycle($req['billing_cycle'] ?? 'monthly');
-            $expires_at = ($cycle === 'yearly')
-                ? date('Y-m-d H:i:s', strtotime('+1 year'))
-                : date('Y-m-d H:i:s', strtotime('+1 month'));
+            $cycle = normalize_billing_cycle($req['billing_cycle'] ?? '1m');
+            $expires_at = calculate_membership_expiry($cycle);
             $upd_rank = mysqli_prepare($conn, 'UPDATE users SET member_rank = ?, member_billing_cycle = ?, member_expires_at = ? WHERE user_id = ?');
             mysqli_stmt_bind_param($upd_rank, 'sssi', $rank, $cycle, $expires_at, $uid);
             mysqli_stmt_execute($upd_rank);

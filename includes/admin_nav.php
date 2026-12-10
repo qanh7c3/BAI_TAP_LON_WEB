@@ -4,8 +4,7 @@ require_once __DIR__ . '/orders.php';
 
 $active_admin_page = basename($_SERVER['PHP_SELF']);
 $pending_qr_count = count(get_qr_requests('pending'));
-$pending_pw_count = count(get_password_requests('pending'));
-$total_pending_req = $pending_qr_count + $pending_pw_count;
+$total_pending_req = $pending_qr_count;
 ?>
 <nav class="admin-nav" aria-label="Điều hướng quản trị">
     <a href="admin-dashboard.php" class="admin-tab <?= $active_admin_page === 'admin-dashboard.php' ? 'active' : '' ?>">
@@ -24,7 +23,7 @@ $total_pending_req = $pending_qr_count + $pending_pw_count;
         <i class="fa-solid fa-users-gear"></i> Tài khoản
     </a>
     <a href="admin-requests.php" class="admin-tab <?= in_array($active_admin_page, ['admin-requests.php', 'admin-confirm.php'], true) ? 'active' : '' ?>">
-        <i class="fa-solid fa-key"></i> Mã xác thực & Mật khẩu
+        <i class="fa-solid fa-key"></i> Mã xác thực Thanh toán
         <?php if ($total_pending_req > 0): ?>
             <span class="badge"><?= $total_pending_req ?></span>
         <?php endif; ?>

@@ -128,26 +128,23 @@ function requestChangePwOtp(btn) {
     fetch('api-user-otp.php', { method: 'POST', body: fd })
         .then(function(r) { return r.json(); })
         .then(function(res) {
+            if (st) st.innerText = '';
             if (res.ok) {
-                st.className = 'code-status-msg ok';
-                st.innerText = res.message;
+                if (window.showAppAlert) showAppAlert('success', 'Đã gửi mã OTP về Gmail', res.message);
                 startSendOtpCooldown(btn, res.cooldown || 10, defaultHtml);
             } else if (res.cooldown_remaining) {
-                st.className = 'code-status-msg err';
-                st.innerText = res.error;
+                if (window.showAppAlert) showAppAlert('warning', 'Vui lòng chờ gửi lại', res.error);
                 startSendOtpCooldown(btn, res.cooldown_remaining, defaultHtml);
             } else {
                 btn.disabled = false;
                 btn.innerHTML = defaultHtml;
-                st.className = 'code-status-msg err';
-                st.innerText = res.error || 'Không thể gửi mã OTP.';
+                if (window.showAppAlert) showAppAlert('error', 'Không thể gửi mã OTP', res.error || 'Không thể gửi mã OTP.');
             }
         })
         .catch(function() {
             btn.disabled = false;
             btn.innerHTML = defaultHtml;
-            st.className = 'code-status-msg err';
-            st.innerText = 'Lỗi kết nối khi gửi mã.';
+            if (window.showAppAlert) showAppAlert('error', 'Lỗi kết nối', 'Lỗi kết nối khi gửi mã.');
         });
 }
 </script>

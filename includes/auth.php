@@ -134,11 +134,9 @@ function register_user($username, $password, $fullname, $phone, $email = '', $me
     $cycle = normalize_billing_cycle($billing_cycle);
     $expires_at = null;
     if ($member_rank !== 'Không hạng') {
-        $expires_at = ($cycle === 'yearly')
-            ? date('Y-m-d H:i:s', strtotime('+1 year'))
-            : date('Y-m-d H:i:s', strtotime('+1 month'));
+        $expires_at = calculate_membership_expiry($cycle);
     } else {
-        $cycle = 'monthly';
+        $cycle = '1m';
     }
     $hashed_password = password_hash($password, PASSWORD_DEFAULT);
     $role = 'user';
@@ -189,7 +187,7 @@ function user_find_duplicate($username, $phone, $email, $exclude_user_id = 0) {
     return $err;
 }
 
-function upgrade_member_rank($user_id, $new_rank, $billing_cycle = 'monthly') {
+function upgrade_member_rank($user_id, $new_rank, $billing_cycle = '1m') {
     global $conn;
     connect_db();
     if (!in_array($new_rank, get_allowed_ranks(), true)) {
@@ -199,11 +197,9 @@ function upgrade_member_rank($user_id, $new_rank, $billing_cycle = 'monthly') {
     $cycle = normalize_billing_cycle($billing_cycle);
     $expires_at = null;
     if ($new_rank !== 'Không hạng') {
-        $expires_at = ($cycle === 'yearly')
-            ? date('Y-m-d H:i:s', strtotime('+1 year'))
-            : date('Y-m-d H:i:s', strtotime('+1 month'));
+        $expires_at = calculate_membership_expiry($cycle);
     } else {
-        $cycle = 'monthly';
+        $cycle = '1m';
     }
     $stmt = mysqli_prepare($conn, 'UPDATE users SET member_rank = ?, member_billing_cycle = ?, member_expires_at = ? WHERE user_id = ?');
     if (!$stmt) {
@@ -221,7 +217,7 @@ function upgrade_member_rank($user_id, $new_rank, $billing_cycle = 'monthly') {
 }
 
 function cancel_member_rank($user_id) {
-    return upgrade_member_rank($user_id, 'Không hạng', 'monthly');
+    return upgrade_member_rank($user_id, 'Không hạng', '1m');
 }
 
 function get_user_by_id($user_id) {

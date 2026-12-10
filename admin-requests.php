@@ -6,7 +6,7 @@ require_once 'includes/validators.php';
 
 redirect_if_not_admin();
 
-$page_title = 'Mã xác thực & Mật khẩu - Admin Doof Food';
+$page_title = 'Mã xác thực Thanh toán QR - Admin Doof Food';
 $msg_ok = '';
 $msg_err = '';
 
@@ -27,22 +27,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $msg_ok = $res ? 'Đã hủy yêu cầu thanh toán #' . (int)$res['request_id'] . '.' : '';
             $msg_err = $res ? '' : $err;
         }
-    } elseif ($req_type === 'password') {
-        $err = '';
-        if ($action === 'approve') {
-            $res = approve_password_request($token, $note, $err);
-            $msg_ok = $res ? 'Đã phê duyệt đổi mật khẩu cho tài khoản "' . $res['username'] . '"!' : '';
-            $msg_err = $res ? '' : $err;
-        } elseif ($action === 'reject') {
-            $res = reject_password_request($token, $note, $err);
-            $msg_ok = $res ? 'Đã từ chối yêu cầu đổi mật khẩu cho tài khoản "' . $res['username'] . '".' : '';
-            $msg_err = $res ? '' : $err;
-        }
     }
 }
 
 $qr_requests = get_qr_requests('all');
-$pw_requests = get_password_requests('all');
 $mail_logs = get_email_logs(30);
 disconnect_db();
 
@@ -58,8 +46,8 @@ ob_start();
 <main class="admin-shell">
     <section class="admin-banner">
         <div>
-            <h1><i class="fa-solid fa-key"></i> Quản lý Mã xác thực Thanh toán & Mật khẩu</h1>
-            <p>Mọi mã OTP thanh toán 6 số (Tiền mặt & QR) và yêu cầu đổi mật khẩu gửi về <code><?= htmlspecialchars(ADMIN_GMAIL) ?></code> hiển thị trực tiếp tại đây.</p>
+            <h1><i class="fa-solid fa-key"></i> Quản lý Mã xác thực Thanh toán</h1>
+            <p>Mọi mã OTP thanh toán 6 số gửi về Gmail Admin hiển thị trực tiếp tại đây (tài khoản mật khẩu được người dùng tự xác thực qua OTP Gmail cá nhân).</p>
         </div>
         <div class="admin-banner-actions">
             <a href="admin-dashboard.php" class="btn-white-outline"><i class="fa-solid fa-arrow-left"></i> Về Tổng quan</a>
@@ -159,64 +147,7 @@ ob_start();
 
     <section class="admin-card">
         <div class="admin-card-header">
-            <h3><i class="fa-solid fa-unlock-keyhole"></i> 2. Yêu cầu Đổi mật khẩu / Quên mật khẩu (<?= count($pw_requests) ?>)</h3>
-        </div>
-        <div class="table-responsive">
-            <table class="admin-table">
-                <thead>
-                    <tr>
-                        <th>ID</th>
-                        <th>Tài khoản</th>
-                        <th>Gmail liên hệ</th>
-                        <th>Loại</th>
-                        <th>Lý do</th>
-                        <th>Trạng thái</th>
-                        <th>Thao tác Admin</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php if (empty($pw_requests)): ?>
-                        <tr><td colspan="7" style="text-align:center;">Chưa có yêu cầu đổi mật khẩu nào.</td></tr>
-                    <?php else: ?>
-                        <?php foreach ($pw_requests as $pw): ?>
-                            <tr>
-                                <td>#<?= (int)$pw['request_id'] ?></td>
-                                <td><strong><?= htmlspecialchars($pw['username']) ?></strong><br><small><?= htmlspecialchars($pw['fullname'] ?? '') ?></small></td>
-                                <td><?= htmlspecialchars($pw['user_email'] ?: '-') ?></td>
-                                <td><?= $pw['request_source'] === 'forgot' ? 'Quên mật khẩu' : 'Đổi mật khẩu' ?></td>
-                                <td><?= htmlspecialchars($pw['reason'] ?: '-') ?></td>
-                                <td>
-                                    <?php if ($pw['status'] === 'pending'): ?>
-                                        <span class="badge badge-qr">Chờ duyệt</span>
-                                    <?php elseif ($pw['status'] === 'approved'): ?>
-                                        <span class="badge badge-done">Đã duyệt</span>
-                                    <?php else: ?>
-                                        <span class="badge badge-cancel">Từ chối</span>
-                                    <?php endif; ?>
-                                </td>
-                                <td>
-                                    <?php if ($pw['status'] === 'pending'): ?>
-                                        <form method="post" action="admin-requests.php" style="display:flex;gap:6px;flex-wrap:wrap;margin:0;">
-                                            <input type="hidden" name="req_type" value="password">
-                                            <input type="hidden" name="token" value="<?= htmlspecialchars($pw['token']) ?>">
-                                            <button type="submit" name="action" value="approve" class="btn-success-sm">Duyệt đổi MK</button>
-                                            <button type="submit" name="action" value="reject" class="btn-danger-sm">Từ chối</button>
-                                        </form>
-                                    <?php else: ?>
-                                        <small><?= htmlspecialchars($pw['processed_at'] ?: '-') ?></small>
-                                    <?php endif; ?>
-                                </td>
-                            </tr>
-                        <?php endforeach; ?>
-                    <?php endif; ?>
-                </tbody>
-            </table>
-        </div>
-    </section>
-
-    <section class="admin-card">
-        <div class="admin-card-header">
-            <h3><i class="fa-solid fa-envelope-open-text"></i> 3. Nhật ký Email gửi Admin (<?= count($mail_logs) ?>)</h3>
+            <h3><i class="fa-solid fa-envelope-open-text"></i> 2. Nhật ký Email hệ thống (<?= count($mail_logs) ?>)</h3>
         </div>
         <div class="table-responsive">
             <table class="admin-table">

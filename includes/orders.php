@@ -75,29 +75,8 @@ function format_order_eta_text($order) {
     return "Dự tính tổng: {$total} phút (chuẩn bị {$prep}p + giao {$deliv}p)";
 }
 
-function render_order_eta_live($order) {
-    $prep = max(5, (int)($order['prep_minutes'] ?? 15));
-    $deliv = max(5, (int)($order['delivery_minutes'] ?? 20));
-    $total = $prep + $deliv;
-    $created_ts = !empty($order['created_at']) ? strtotime((string)$order['created_at']) : time();
-    if (!$created_ts || $created_ts <= 0) {
-        $created_ts = time();
-    }
-    $eta_ts = $created_ts + ($total * 60);
-    $eta_hm = date('H:i', $eta_ts);
-    $status = (string)($order['order_status'] ?? '');
-    $fallback = format_order_eta_text($order);
-
-    return '<div class="live-order-eta" data-status="' . htmlspecialchars($status) . '" data-prep="' . $prep . '" data-deliv="' . $deliv . '" data-total="' . $total . '" data-eta-ts="' . $eta_ts . '" data-eta-hm="' . htmlspecialchars($eta_hm) . '">'
-        . '<i class="fa-solid fa-clock"></i> <span class="eta-live-text">' . htmlspecialchars($fallback) . '</span>'
-        . '</div>';
-}
-
-function render_order_stepper($status) {
+function normalize_order_step_status($status) {
     $clean = trim((string)$status);
-    if ($clean === 'Đã hủy') {
-        return '<div class="order-stepper-cancelled"><i class="fa-solid fa-ban"></i> Đơn hàng đã bị hủy</div>';
-    }
     $legacy_map = [
         'Chờ xác nhận' => 'Chờ quán xác nhận',
         'Đã đặt' => 'Chờ quán xác nhận',
@@ -105,30 +84,186 @@ function render_order_stepper($status) {
         'Đang chuẩn bị' => 'Đang làm',
         'Hoàn thành' => 'Đã giao'
     ];
-    if (isset($legacy_map[$clean])) {
-        $clean = $legacy_map[$clean];
+    return $legacy_map[$clean] ?? $clean;
+}
+
+function compute_order_auto_schedule($order) {
+    $prep = max(5, (int)($order['prep_minutes'] ?? 15));
+    $deliv = max(5, (int)($order['delivery_minutes'] ?? 20));
+    $created_ts = !empty($order['created_at']) ? (int)strtotime((string)$order['created_at']) : time();
+    if ($created_ts <= 0) {
+        $created_ts = time();
     }
+
+    $prep_sec = $prep * 60;
+    $deliv_sec = $deliv * 60;
+    $total_sec = $prep_sec + $deliv_sec;
+
+    // Auto-progression milestones in seconds after order creation
+    $o1 = min(120, max(60, (int)round($prep_sec * 0.15)));
+    $o2 = max($o1 + 60, (int)round($prep_sec * 0.80));
+    $o3 = max($o2 + 60, $prep_sec);
+    $o4 = max($o3 + 60, $prep_sec + (int)round($deliv_sec * 0.70));
+    $o5 = max($o4 + 60, $total_sec - 60);
+    $o6 = max($o5 + 60, $total_sec + 120);
+
+    $steps = get_order_progress_steps(); // 7 steps
+    $offsets = [0, $o1, $o2, $o3, $o4, $o5, $o6];
+    $schedule = [];
+    foreach ($steps as $idx => $label) {
+        $schedule[] = [
+            'idx' => $idx,
+            'status' => $label,
+            'ts' => $created_ts + $offsets[$idx],
+            'badge' => get_order_badge_class($label)
+        ];
+    }
+    return $schedule;
+}
+
+function sync_single_order_auto_status($order, $persist = true) {
+    global $conn;
+    if (empty($order) || !is_array($order)) {
+        return $order;
+    }
+    $cur_raw = trim((string)($order['order_status'] ?? ''));
+    if (in_array($cur_raw, ['Đã hủy', 'Đã giao', 'Hoàn thành', 'Chờ xác nhận QR', ''], true)) {
+        return $order;
+    }
+
     $steps = get_order_progress_steps();
+    $cur_norm = normalize_order_step_status($cur_raw);
+    $cur_idx = array_search($cur_norm, $steps, true);
+    if ($cur_idx === false) {
+        return $order;
+    }
+
+    $schedule = compute_order_auto_schedule($order);
+    $now = time();
+    $target_idx = $cur_idx;
+    foreach ($schedule as $item) {
+        if ($now >= $item['ts'] && $item['idx'] > $target_idx) {
+            $target_idx = $item['idx'];
+        }
+    }
+
+    if ($target_idx > $cur_idx) {
+        $new_status = $schedule[$target_idx]['status'];
+        if ($persist && !empty($order['order_id'])) {
+            connect_db();
+            $oid = (int)$order['order_id'];
+            $upd = mysqli_prepare($conn, 'UPDATE tb_orders SET order_status = ? WHERE order_id = ? AND order_status = ?');
+            if ($upd) {
+                mysqli_stmt_bind_param($upd, 'sis', $new_status, $oid, $cur_raw);
+                mysqli_stmt_execute($upd);
+                mysqli_stmt_close($upd);
+            }
+        }
+        $order['order_status'] = $new_status;
+    }
+    return $order;
+}
+
+function sync_orders_auto_status(array $orders, $persist = true) {
+    foreach ($orders as $k => $row) {
+        $orders[$k] = sync_single_order_auto_status($row, $persist);
+    }
+    return $orders;
+}
+
+function sync_active_orders_batch() {
+    global $conn;
+    connect_db();
+    $res = mysqli_query(
+        $conn,
+        "SELECT * FROM tb_orders WHERE order_status NOT IN ('Đã giao', 'Hoàn thành', 'Đã hủy', 'Chờ xác nhận QR')"
+    );
+    if ($res) {
+        while ($row = mysqli_fetch_assoc($res)) {
+            sync_single_order_auto_status($row, true);
+        }
+    }
+}
+
+function render_order_eta_live($order) {
+    $prep = max(5, (int)($order['prep_minutes'] ?? 15));
+    $deliv = max(5, (int)($order['delivery_minutes'] ?? 20));
+    $total = $prep + $deliv;
+    $created_ts = !empty($order['created_at']) ? (int)strtotime((string)$order['created_at']) : time();
+    if ($created_ts <= 0) {
+        $created_ts = time();
+    }
+    $eta_ts = $created_ts + ($total * 60);
+    $eta_hm = date('H:i', $eta_ts);
+    $status = (string)($order['order_status'] ?? '');
+    $fallback = format_order_eta_text($order);
+    $schedule_json = htmlspecialchars(json_encode(compute_order_auto_schedule($order), JSON_UNESCAPED_UNICODE), ENT_QUOTES);
+
+    return '<div class="live-order-eta" data-status="' . htmlspecialchars($status) . '" data-prep="' . $prep . '" data-deliv="' . $deliv . '" data-total="' . $total . '" data-eta-ts="' . $eta_ts . '" data-eta-hm="' . htmlspecialchars($eta_hm) . '" data-schedule="' . $schedule_json . '">'
+        . '<i class="fa-solid fa-clock"></i> <span class="eta-live-text">' . htmlspecialchars($fallback) . '</span>'
+        . '</div>';
+}
+
+function render_order_stepper($status_or_order) {
+    $order = is_array($status_or_order) ? $status_or_order : ['order_status' => (string)$status_or_order];
+    $raw_status = trim((string)($order['order_status'] ?? ''));
+
+    if ($raw_status === 'Đã hủy') {
+        return '<div class="order-stepper-cancelled"><i class="fa-solid fa-ban"></i> Đơn hàng đã bị hủy</div>';
+    }
+
+    $steps = get_order_progress_steps();
+    $clean = normalize_order_step_status($raw_status);
     $cur_idx = array_search($clean, $steps, true);
     if ($cur_idx === false) {
         $cur_idx = 0;
+        $clean = $steps[0];
     }
-    $last_idx = count($steps) - 1;
-    $html = '<div class="order-stepper">';
-    foreach ($steps as $idx => $label) {
-        $cls = '';
-        if ($cur_idx === $last_idx) {
-            $cls = 'done';
-        } elseif ($idx < $cur_idx) {
-            $cls = 'done';
-        } elseif ($idx === $cur_idx) {
-            $cls = 'active';
-        }
-        $icon = ($cls === 'done') ? '<i class="fa-solid fa-check"></i>' : (string)($idx + 1);
-        $html .= '<div class="order-step ' . $cls . '"><span class="step-dot">' . $icon . '</span><span class="step-lbl">' . htmlspecialchars($label) . '</span></div>';
+
+    $total_steps = count($steps);
+    $step_num = $cur_idx + 1;
+    $pct = (int)round(($step_num / $total_steps) * 100);
+    $is_qr_wait = ($raw_status === 'Chờ xác nhận QR');
+    $has_schedule = !empty($order['created_at']) && !$is_qr_wait;
+    $schedule = $has_schedule ? compute_order_auto_schedule($order) : [];
+    $schedule_json = $has_schedule ? htmlspecialchars(json_encode($schedule, JSON_UNESCAPED_UNICODE), ENT_QUOTES) : '';
+
+    $icons = [
+        0 => 'fa-hourglass-half',
+        1 => 'fa-fire-burner',
+        2 => 'fa-box-open',
+        3 => 'fa-motorcycle',
+        4 => 'fa-location-arrow',
+        5 => 'fa-bell',
+        6 => 'fa-circle-check'
+    ];
+    $icon_cls = $is_qr_wait ? 'fa-qrcode' : ($icons[$cur_idx] ?? 'fa-receipt');
+    $state_cls = ($cur_idx === $total_steps - 1) ? 'is-done' : ($cur_idx >= 3 ? 'is-shipping' : 'is-active');
+
+    $next_html = '';
+    if ($is_qr_wait) {
+        $next_html = 'Đang chờ Admin xác nhận thanh toán chuyển khoản QR';
+    } elseif ($cur_idx >= $total_steps - 1) {
+        $next_html = 'Đơn hàng đã được giao thành công';
+    } elseif ($has_schedule && isset($schedule[$cur_idx + 1])) {
+        $remain = max(0, $schedule[$cur_idx + 1]['ts'] - time());
+        $rm = floor($remain / 60);
+        $rs = $remain % 60;
+        $rtxt = sprintf('%02dp %02ds', $rm, $rs);
+        $next_lbl = htmlspecialchars($schedule[$cur_idx + 1]['status']);
+        $next_html = 'Tự động cập nhật sang <strong>' . $next_lbl . '</strong> sau <span class="next-step-countdown">' . $rtxt . '</span>';
+    } else {
+        $next_html = 'Trạng thái hiện tại được cập nhật tự động theo tiến độ xử lý';
     }
-    $html .= '</div>';
-    return $html;
+
+    return '<div class="order-stepper ' . $state_cls . '" data-status="' . htmlspecialchars($raw_status) . '" data-step-idx="' . $cur_idx . '" data-schedule="' . $schedule_json . '">'
+        . '<div class="order-single-top">'
+        . '<span class="order-single-label"><i class="fa-solid ' . $icon_cls . ' single-step-icon"></i> <strong class="single-step-text">' . htmlspecialchars($raw_status) . '</strong></span>'
+        . '<span class="order-single-count">Bước <span class="single-step-num">' . $step_num . '</span>/' . $total_steps . '</span>'
+        . '</div>'
+        . '<div class="order-progress-track"><div class="order-progress-fill" style="width:' . $pct . '%;"></div></div>'
+        . '<div class="order-single-next">' . $next_html . '</div>'
+        . '</div>';
 }
 
 function create_order($user_id, $customer_name, $customer_phone, $customer_address, $order_note, $payment_method, $voucher_code, $discount_amount, $total_amount, $cart_items, $initial_status = 'Chờ quán xác nhận', &$out_order_id = null, $shipping_fee = 0) {
@@ -239,7 +374,7 @@ function get_order_by_code($order_code) {
     $res = mysqli_stmt_get_result($stmt);
     $row = $res ? mysqli_fetch_assoc($res) : null;
     mysqli_stmt_close($stmt);
-    return $row;
+    return $row ? sync_single_order_auto_status($row, true) : null;
 }
 
 function can_access_lookup_record($row, $phone_field, $code_field, $submitted_phone, $session_codes = []) {
@@ -274,7 +409,7 @@ function get_order_by_id($order_id) {
     $res = mysqli_stmt_get_result($stmt);
     $row = $res ? mysqli_fetch_assoc($res) : null;
     mysqli_stmt_close($stmt);
-    return $row;
+    return $row ? sync_single_order_auto_status($row, true) : null;
 }
 
 function get_order_items($order_id) {
@@ -312,7 +447,7 @@ function get_orders_by_user($user_id) {
         $rows[] = $row;
     }
     mysqli_stmt_close($stmt);
-    return $rows;
+    return sync_orders_auto_status($rows, true);
 }
 
 function get_orders_by_codes($codes) {
@@ -344,12 +479,13 @@ function get_orders_by_codes($codes) {
         $rows[] = $row;
     }
     mysqli_stmt_close($stmt);
-    return $rows;
+    return sync_orders_auto_status($rows, true);
 }
 
 function get_all_orders($status_filter = 'all', $search = '') {
     global $conn;
     connect_db();
+    sync_active_orders_batch();
     $conditions = [];
     $types = '';
     $params = [];
@@ -408,7 +544,7 @@ function update_order_status($order_id, $new_status, &$err = '') {
         return false;
     }
     $oid = (int)$order_id;
-    $cur_stmt = mysqli_prepare($conn, 'SELECT order_status FROM tb_orders WHERE order_id = ? LIMIT 1');
+    $cur_stmt = mysqli_prepare($conn, 'SELECT * FROM tb_orders WHERE order_id = ? LIMIT 1');
     if (!$cur_stmt) {
         $err = 'Lỗi hệ thống khi kiểm tra đơn hàng.';
         return false;
@@ -422,6 +558,7 @@ function update_order_status($order_id, $new_status, &$err = '') {
         $err = 'Không tìm thấy đơn hàng.';
         return false;
     }
+    $row = sync_single_order_auto_status($row, true);
     $current = $row['order_status'];
     if ($current === $new_status) {
         $err = 'Đơn hàng hiện đang ở trạng thái "' . $current . '".';
@@ -478,6 +615,8 @@ function cancel_order_by_customer($order_id, $user_id = null, $guest_codes = [],
         if (!$is_owner) {
             throw new Exception('Bạn không có quyền hủy đơn hàng này.');
         }
+
+        $order = sync_single_order_auto_status($order, true);
 
         $cancelable = ['Chờ quán xác nhận', 'Chờ xác nhận', 'Đã đặt', 'Chờ xác nhận QR'];
         if (!in_array($order['order_status'], $cancelable, true)) {

@@ -94,13 +94,13 @@ ob_start();
         <?php endif; ?>
 
         <?php if (!empty($found_order)): ?>
-            <div style="margin-top:15px; padding:12px; background:#fff; border:1px solid #ddd; border-radius:8px;">
+            <div class="order-lookup-card" style="margin-top:15px; padding:12px; background:#fff; border:1px solid #ddd; border-radius:8px;">
                 <p><strong>Mã đơn:</strong> <?= htmlspecialchars($found_order['order_code']) ?></p>
                 <p><strong>Người nhận:</strong> <?= htmlspecialchars($found_order['customer_name']) ?> - <?= htmlspecialchars($found_order['customer_phone']) ?></p>
                 <p><strong>Địa chỉ:</strong> <?= htmlspecialchars($found_order['customer_address']) ?></p>
                 <p><strong>Thanh toán:</strong> <?= htmlspecialchars(format_payment_method($found_order['payment_method'])) ?></p>
                 <p><strong>Trạng thái:</strong> <span class="badge <?= get_order_badge_class($found_order['order_status']) ?>"><?= htmlspecialchars($found_order['order_status']) ?></span></p>
-                <?= render_order_stepper($found_order['order_status']) ?>
+                <?= render_order_stepper($found_order) ?>
                 <?= render_order_eta_live($found_order) ?>
                 <p><strong>Phí giao hàng:</strong> <?= ((int)($found_order['shipping_fee'] ?? 0) === 0) ? 'Miễn phí' : number_format((int)$found_order['shipping_fee'], 0, ',', '.') . 'đ' ?> | <strong>Tổng tiền:</strong> <?= number_format($found_order['total_amount'], 0, ',', '.') ?>đ</p>
                 <?php if (!empty($order_items)): ?>

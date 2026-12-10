@@ -138,7 +138,7 @@ ob_start();
                     </div>
                     <p><strong>Người nhận:</strong> <?= htmlspecialchars($searched_order['customer_name']) ?> - <?= htmlspecialchars($searched_order['customer_phone']) ?></p>
                     <p><strong>Địa chỉ:</strong> <?= htmlspecialchars($searched_order['customer_address']) ?></p>
-                    <?= render_order_stepper($searched_order['order_status']) ?>
+                    <?= render_order_stepper($searched_order) ?>
                     <?= render_order_eta_live($searched_order) ?>
                     <p><strong>Thanh toán:</strong> <?= htmlspecialchars(format_payment_method($searched_order['payment_method'])) ?> | <strong>Phí ship:</strong> <?= ((int)($searched_order['shipping_fee'] ?? 0) === 0) ? 'Miễn phí' : number_format((int)$searched_order['shipping_fee'], 0, ',', '.') . 'đ' ?> | <strong>Tổng:</strong> <?= number_format((int)$searched_order['total_amount'], 0, ',', '.') ?>đ</p>
                     <?php if (!empty($searched_order['items'])): ?>
@@ -192,7 +192,7 @@ ob_start();
                             </div>
                             <p><strong>Khách nhận:</strong> <?= htmlspecialchars($po['customer_name']) ?> (<?= htmlspecialchars($po['customer_phone']) ?>)</p>
                             <p><strong>Địa chỉ:</strong> <?= htmlspecialchars($po['customer_address']) ?></p>
-                            <?= render_order_stepper($po['order_status']) ?>
+                            <?= render_order_stepper($po) ?>
                             <?= render_order_eta_live($po) ?>
                             <p><strong>Thanh toán:</strong> <?= htmlspecialchars(format_payment_method($po['payment_method'])) ?> | <strong>Phí ship:</strong> <?= ((int)($po['shipping_fee'] ?? 0) === 0) ? 'Miễn phí' : number_format((int)$po['shipping_fee'], 0, ',', '.') . 'đ' ?> | <strong>Tổng:</strong> <?= number_format((int)$po['total_amount'], 0, ',', '.') ?>đ</p>
                             <?php if (!empty($po['items'])): ?>
@@ -205,7 +205,7 @@ ob_start();
                             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap;">
                                 <small>Đặt lúc: <?= htmlspecialchars($po['created_at']) ?></small>
                                 <?php if (in_array($po['order_status'], ['Chờ quán xác nhận', 'Chờ xác nhận', 'Đã đặt', 'Chờ xác nhận QR'], true)): ?>
-                                    <form method="post" action="donhang.php" style="margin:0;">
+                                    <form method="post" action="donhang.php" class="btn-cancel-order-form" style="margin:0;">
                                         <input type="hidden" name="cancel_order_id" value="<?= (int)$po['order_id'] ?>">
                                         <button type="submit" class="btn-delete" style="padding:5px 12px;font-size:12px;cursor:pointer;" onclick="return confirm('Bạn chắc chắn muốn hủy đơn hàng #<?= htmlspecialchars($po['order_code'], ENT_QUOTES) ?>?');">Hủy đơn</button>
                                     </form>
@@ -229,7 +229,7 @@ ob_start();
                             </div>
                             <p><strong>Khách nhận:</strong> <?= htmlspecialchars($so['customer_name']) ?> (<?= htmlspecialchars($so['customer_phone']) ?>)</p>
                             <p><strong>Địa chỉ:</strong> <?= htmlspecialchars($so['customer_address']) ?></p>
-                            <?= render_order_stepper($so['order_status']) ?>
+                            <?= render_order_stepper($so) ?>
                             <?= render_order_eta_live($so) ?>
                             <p><strong>Thanh toán:</strong> <?= htmlspecialchars(format_payment_method($so['payment_method'])) ?> | <strong>Phí ship:</strong> <?= ((int)($so['shipping_fee'] ?? 0) === 0) ? 'Miễn phí' : number_format((int)$so['shipping_fee'], 0, ',', '.') . 'đ' ?> | <strong>Tổng:</strong> <?= number_format((int)$so['total_amount'], 0, ',', '.') ?>đ</p>
                             <?php if (!empty($so['items'])): ?>

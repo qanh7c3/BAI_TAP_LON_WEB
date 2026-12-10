@@ -181,10 +181,107 @@ if (!empty($_SESSION['cart'])) {
             }
         });
 
+        function resolveLiveScheduleStep(el, nowSec, baseIdx) {
+            var rawSched = el.getAttribute('data-schedule') || '';
+            if (!rawSched) return { idx: baseIdx, schedule: null };
+            try {
+                var sched = JSON.parse(rawSched);
+                if (!Array.isArray(sched) || sched.length === 0) return { idx: baseIdx, schedule: null };
+                var effIdx = baseIdx;
+                for (var i = 0; i < sched.length; i++) {
+                    if (nowSec >= sched[i].ts && sched[i].idx > effIdx) {
+                        effIdx = sched[i].idx;
+                    }
+                }
+                return { idx: effIdx, schedule: sched };
+            } catch (e) {
+                return { idx: baseIdx, schedule: null };
+            }
+        }
+
+        function formatMmSs(sec) {
+            sec = Math.max(0, sec);
+            var m = Math.floor(sec / 60);
+            var s = sec % 60;
+            return (m < 10 ? '0' : '') + m + 'p ' + (s < 10 ? '0' : '') + s + 's';
+        }
+
         function refreshLiveOrderEtas() {
+            var nowSec = Math.floor(Date.now() / 1000);
+            var stepIcons = [
+                'fa-hourglass-half',
+                'fa-fire-burner',
+                'fa-box-open',
+                'fa-motorcycle',
+                'fa-location-arrow',
+                'fa-bell',
+                'fa-circle-check'
+            ];
+
+            var steppers = document.querySelectorAll('.order-stepper');
+            if (steppers && steppers.length > 0) {
+                steppers.forEach(function(box) {
+                    var curStatus = box.getAttribute('data-status') || '';
+                    if (curStatus === 'Chờ xác nhận QR' || curStatus === 'Đã hủy') return;
+
+                    var baseIdx = parseInt(box.getAttribute('data-step-idx') || '0', 10);
+                    var resolved = resolveLiveScheduleStep(box, nowSec, baseIdx);
+                    var sched = resolved.schedule;
+                    if (!sched) return;
+
+                    var effIdx = resolved.idx;
+                    var curStepObj = sched[effIdx] || sched[0];
+                    var totalSteps = sched.length;
+                    var stepNum = effIdx + 1;
+                    var pct = Math.round((stepNum / totalSteps) * 100);
+
+                    box.classList.remove('is-active', 'is-shipping', 'is-done');
+                    if (effIdx >= totalSteps - 1) {
+                        box.classList.add('is-done');
+                    } else if (effIdx >= 3) {
+                        box.classList.add('is-shipping');
+                    } else {
+                        box.classList.add('is-active');
+                    }
+
+                    var txtEl = box.querySelector('.single-step-text');
+                    var numEl = box.querySelector('.single-step-num');
+                    var fillEl = box.querySelector('.order-progress-fill');
+                    var iconEl = box.querySelector('.single-step-icon');
+                    var nextEl = box.querySelector('.order-single-next');
+
+                    if (txtEl) txtEl.textContent = curStepObj.status;
+                    if (numEl) numEl.textContent = String(stepNum);
+                    if (fillEl) fillEl.style.width = pct + '%';
+                    if (iconEl) iconEl.className = 'fa-solid ' + (stepIcons[effIdx] || 'fa-receipt') + ' single-step-icon';
+
+                    if (nextEl) {
+                        if (effIdx >= totalSteps - 1) {
+                            nextEl.textContent = 'Đơn hàng đã được giao thành công';
+                        } else {
+                            var nextObj = sched[effIdx + 1];
+                            var rem = Math.max(0, nextObj.ts - nowSec);
+                            nextEl.innerHTML = 'Tự động cập nhật sang <strong>' + nextObj.status + '</strong> sau <span class="next-step-countdown">' + formatMmSs(rem) + '</span>';
+                        }
+                    }
+
+                    var card = box.closest('.order-card, .order-lookup-card');
+                    if (card) {
+                        var badge = card.querySelector('.badge');
+                        if (badge) {
+                            badge.textContent = curStepObj.status;
+                            badge.className = 'badge ' + curStepObj.badge;
+                        }
+                        if (effIdx > 0) {
+                            var cancelForm = card.querySelector('.btn-cancel-order-form');
+                            if (cancelForm) cancelForm.style.display = 'none';
+                        }
+                    }
+                });
+            }
+
             var nodes = document.querySelectorAll('.live-order-eta');
             if (!nodes || nodes.length === 0) return;
-            var nowSec = Math.floor(Date.now() / 1000);
             nodes.forEach(function(el) {
                 var span = el.querySelector('.eta-live-text');
                 if (!span) return;
@@ -194,6 +291,27 @@ if (!empty($_SESSION['cart'])) {
                 var total = parseInt(el.getAttribute('data-total') || String(prep + deliv), 10);
                 var etaTs = parseInt(el.getAttribute('data-eta-ts') || '0', 10);
                 var etaHm = el.getAttribute('data-eta-hm') || '';
+
+                if (st !== 'Đã hủy' && st !== 'Chờ xác nhận QR' && st !== 'Đã giao' && st !== 'Hoàn thành') {
+                    var schedRes = resolveLiveScheduleStep(el, nowSec, 0);
+                    if (schedRes.schedule) {
+                        var liveIdx = schedRes.idx;
+                        for (var k = 0; k < schedRes.schedule.length; k++) {
+                            if (schedRes.schedule[k].status === st && schedRes.schedule[k].idx > liveIdx) {
+                                liveIdx = schedRes.schedule[k].idx;
+                            }
+                        }
+                        st = schedRes.schedule[liveIdx].status;
+                        var etaCard = el.closest('.order-card, .order-lookup-card');
+                        if (etaCard) {
+                            var b = etaCard.querySelector('.badge');
+                            if (b) {
+                                b.textContent = st;
+                                b.className = 'badge ' + schedRes.schedule[liveIdx].badge;
+                            }
+                        }
+                    }
+                }
 
                 if (st === 'Đã giao' || st === 'Hoàn thành') {
                     span.textContent = 'Đã giao thành công (dự tính tổng: ' + total + ' phút = ' + prep + 'p làm + ' + deliv + 'p giao)';
@@ -211,10 +329,7 @@ if (!empty($_SESSION['cart'])) {
                 var diff = etaTs - nowSec;
                 var remainText = '';
                 if (diff > 0) {
-                    var mins = Math.floor(diff / 60);
-                    var secs = diff % 60;
-                    var secStr = (secs < 10 ? '0' : '') + secs;
-                    remainText = 'Còn ' + mins + 'p ' + secStr + 's (dự kiến lúc ' + etaHm + ')';
+                    remainText = 'Còn ' + formatMmSs(diff) + ' (dự kiến lúc ' + etaHm + ')';
                 } else {
                     remainText = (st === 'Sắp đến') ? 'Sắp giao tới nơi (chỉ còn ít phút)' : 'Đang hoàn tất giao hàng (dự kiến lúc ' + etaHm + ')';
                 }

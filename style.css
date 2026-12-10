@@ -1110,61 +1110,86 @@ footer a { color: #ffb199; }
 .app-modal-btn.success { background: #16a34a; }
 .app-modal-btn.success:hover { background: #15803d; }
 
-/* ===== 7-Step Order Progress & Live ETA ===== */
+/* ===== Single Current Order Status & Live ETA ===== */
 .order-stepper {
+    margin: 10px 0;
+    padding: 11px 14px;
+    background: #fff7ed;
+    border: 1px solid #fed7aa;
+    border-radius: 10px;
+}
+.order-stepper.is-shipping {
+    background: #eff6ff;
+    border-color: #bfdbfe;
+}
+.order-stepper.is-done {
+    background: #f0fdf4;
+    border-color: #bbf7d0;
+}
+.order-single-top {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
-    gap: 4px;
-    margin: 12px 0 10px;
-    padding: 10px 8px;
+    gap: 10px;
+    margin-bottom: 8px;
+}
+.order-single-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: #ea580c;
+    font-size: 14px;
+    font-weight: 700;
+}
+.order-stepper.is-shipping .order-single-label {
+    color: #1d4ed8;
+}
+.order-stepper.is-done .order-single-label {
+    color: #15803d;
+}
+.order-single-count {
+    font-size: 12px;
+    font-weight: 700;
+    color: #64748b;
     background: #ffffff;
     border: 1px solid #e2e8f0;
-    border-radius: 10px;
-    overflow-x: auto;
+    padding: 2px 9px;
+    border-radius: 999px;
+    white-space: nowrap;
 }
-.order-step {
-    flex: 1;
-    min-width: 68px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    text-align: center;
-    position: relative;
-    color: #94a3b8;
-    font-size: 11px;
-    line-height: 1.25;
+.order-progress-track {
+    width: 100%;
+    height: 7px;
+    background: rgba(148, 163, 184, 0.25);
+    border-radius: 999px;
+    overflow: hidden;
 }
-.order-step .step-dot {
-    width: 24px;
-    height: 24px;
-    border-radius: 50%;
-    background: #e2e8f0;
-    color: #64748b;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-weight: 700;
-    font-size: 11px;
-    margin-bottom: 4px;
-    z-index: 1;
-}
-.order-step.done {
-    color: #15803d;
-    font-weight: 600;
-}
-.order-step.done .step-dot {
-    background: #16a34a;
-    color: #fff;
-}
-.order-step.active {
-    color: #ee4d2d;
-    font-weight: 700;
-}
-.order-step.active .step-dot {
+.order-progress-fill {
+    height: 100%;
     background: #ee4d2d;
-    color: #fff;
-    box-shadow: 0 0 0 4px rgba(238, 77, 45, 0.18);
+    border-radius: 999px;
+    transition: width 0.4s ease;
+}
+.order-stepper.is-shipping .order-progress-fill {
+    background: #2563eb;
+}
+.order-stepper.is-done .order-progress-fill {
+    background: #16a34a;
+}
+.order-single-next {
+    margin-top: 7px;
+    font-size: 12.5px;
+    color: #475569;
+}
+.order-single-next strong {
+    color: #0f172a;
+}
+.next-step-countdown {
+    font-weight: 700;
+    color: #c2410c;
+}
+.order-stepper.is-shipping .next-step-countdown {
+    color: #1d4ed8;
 }
 .order-stepper-cancelled {
     margin: 10px 0;

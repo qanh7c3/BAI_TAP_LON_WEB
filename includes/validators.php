@@ -389,8 +389,29 @@ function get_voucher_definitions() {
     ];
 }
 
+function get_order_progress_steps() {
+    return [
+        'Chờ quán xác nhận',
+        'Đang làm',
+        'Đã lấy đơn',
+        'Đang giao',
+        'Sắp đến',
+        'Đã đến',
+        'Đã giao'
+    ];
+}
+
 function get_allowed_order_statuses() {
-    return ['Chờ xác nhận', 'Đang chuẩn bị', 'Đang giao', 'Hoàn thành', 'Đã hủy'];
+    return [
+        'Chờ quán xác nhận',
+        'Đang làm',
+        'Đã lấy đơn',
+        'Đang giao',
+        'Sắp đến',
+        'Đã đến',
+        'Đã giao',
+        'Đã hủy'
+    ];
 }
 
 function get_catering_tiers() {

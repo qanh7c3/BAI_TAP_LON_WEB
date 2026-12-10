@@ -100,7 +100,8 @@ ob_start();
                 <p><strong>Địa chỉ:</strong> <?= htmlspecialchars($found_order['customer_address']) ?></p>
                 <p><strong>Thanh toán:</strong> <?= htmlspecialchars(format_payment_method($found_order['payment_method'])) ?></p>
                 <p><strong>Trạng thái:</strong> <span class="badge <?= get_order_badge_class($found_order['order_status']) ?>"><?= htmlspecialchars($found_order['order_status']) ?></span></p>
-                <p><strong>Thời gian dự kiến:</strong> <span style="color:#0284c7;font-weight:600;"><?= htmlspecialchars(format_order_eta_text($found_order)) ?></span></p>
+                <?= render_order_stepper($found_order['order_status']) ?>
+                <?= render_order_eta_live($found_order) ?>
                 <p><strong>Phí giao hàng:</strong> <?= ((int)($found_order['shipping_fee'] ?? 0) === 0) ? 'Miễn phí' : number_format((int)$found_order['shipping_fee'], 0, ',', '.') . 'đ' ?> | <strong>Tổng tiền:</strong> <?= number_format($found_order['total_amount'], 0, ',', '.') ?>đ</p>
                 <?php if (!empty($order_items)): ?>
                     <ul>

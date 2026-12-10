@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS tb_orders (
     prep_minutes INT NOT NULL DEFAULT 15,
     delivery_minutes INT NOT NULL DEFAULT 20,
     total_amount INT DEFAULT 0,
-    order_status VARCHAR(50) DEFAULT 'Chờ xác nhận',
+    order_status VARCHAR(50) DEFAULT 'Chờ quán xác nhận',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 

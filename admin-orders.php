@@ -50,7 +50,7 @@ ob_start();
     <section class="admin-banner">
         <div>
             <h1><i class="fa-solid fa-box-open"></i> Quản lý Đơn hàng & Đặt tiệc</h1>
-            <p>Cập nhật tiến trình giao hàng (Đã đặt → Đang chuẩn bị → Đang giao → Hoàn thành) và theo dõi tiền đặt cọc 30% của đơn đặt tiệc.</p>
+            <p>Cập nhật tiến trình giao hàng (Chờ quán xác nhận → Đang làm → Đã lấy đơn → Đang giao → Sắp đến → Đã đến → Đã giao) và theo dõi tiền đặt cọc 30% của đơn đặt tiệc.</p>
         </div>
         <div class="admin-banner-actions">
             <a href="admin-dashboard.php" class="btn-white-outline"><i class="fa-solid fa-arrow-left"></i> Về Tổng quan</a>
@@ -123,7 +123,7 @@ ob_start();
                                     <?php if ((int)$o['discount_amount'] > 0): ?>
                                         <br><small style="color:#16a34a;">Giảm: -<?= number_format((int)$o['discount_amount'], 0, ',', '.') ?>đ</small>
                                     <?php endif; ?>
-                                    <br><small style="color:#0284c7;"><?= htmlspecialchars(format_order_eta_text($o)) ?></small>
+                                    <br><?= render_order_eta_live($o) ?>
                                 </td>
                                 <td>
                                     <span class="badge <?= get_order_badge_class($o['order_status']) ?>"><?= htmlspecialchars($o['order_status']) ?></span>

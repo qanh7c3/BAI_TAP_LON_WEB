@@ -150,7 +150,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['place_order'])) {
                 $total_discount,
                 $total,
                 $_SESSION['cart'],
-                'Chờ xác nhận',
+                'Chờ quán xác nhận',
                 $new_order_id,
                 $shipping_fee
             );
@@ -185,9 +185,9 @@ if (is_logged_in()) {
 $placed_orders = [];
 $shipping_orders = [];
 foreach ($tracked_orders as $ord) {
-    if (in_array($ord['order_status'], ['Chờ xác nhận', 'Chờ xác nhận QR', 'Đã đặt', 'Đang chuẩn bị'], true)) {
+    if (in_array($ord['order_status'], ['Chờ quán xác nhận', 'Đang làm', 'Đã lấy đơn', 'Chờ xác nhận', 'Chờ xác nhận QR', 'Đã đặt', 'Đang chuẩn bị'], true)) {
         $placed_orders[] = $ord;
-    } elseif ($ord['order_status'] === 'Đang giao') {
+    } elseif (in_array($ord['order_status'], ['Đang giao', 'Sắp đến', 'Đã đến'], true)) {
         $shipping_orders[] = $ord;
     }
 }
@@ -222,7 +222,7 @@ ob_start();
         <?php if ($order_success): ?>
             <div class="alert alert-success">
                 <h3 style="margin-bottom:6px;">Đặt hàng thành công! Mã đơn: <strong><?= htmlspecialchars($order_success) ?></strong></h3>
-                <p>Phương thức: <strong><?= htmlspecialchars(format_payment_method($order_payment_type)) ?></strong> — Trạng thái đơn hàng: <strong>Chờ xác nhận</strong>.</p>
+                <p>Phương thức: <strong><?= htmlspecialchars(format_payment_method($order_payment_type)) ?></strong> — Trạng thái đơn hàng: <strong>Chờ quán xác nhận</strong>.</p>
                 <p style="margin-top:6px;"><a href="donhang.php"><strong>Theo dõi / Hủy đơn hàng ngay</strong></a> | <a href="thucdon.php">Tiếp tục đặt món</a></p>
             </div>
         <?php endif; ?>
@@ -344,7 +344,7 @@ ob_start();
                                 </div>
                                 <p><strong>Tổng tiền:</strong> <?= number_format((int)$po['total_amount'], 0, ',', '.') ?>đ (<?= htmlspecialchars(format_payment_method($po['payment_method'])) ?>)</p>
                                 <p><strong>Địa chỉ:</strong> <?= htmlspecialchars($po['customer_address']) ?></p>
-                                <p><small style="color:#0284c7;font-weight:600;"><i class="fa-solid fa-clock"></i> <?= htmlspecialchars(format_order_eta_text($po)) ?></small></p>
+                                <?= render_order_eta_live($po) ?>
                                 <p><small>Thời gian: <?= htmlspecialchars($po['created_at']) ?></small></p>
                             </div>
                         <?php endforeach; ?>
@@ -364,7 +364,7 @@ ob_start();
                                 </div>
                                 <p><strong>Tổng tiền:</strong> <?= number_format((int)$so['total_amount'], 0, ',', '.') ?>đ (<?= htmlspecialchars(format_payment_method($so['payment_method'])) ?>)</p>
                                 <p><strong>Địa chỉ:</strong> <?= htmlspecialchars($so['customer_address']) ?></p>
-                                <p><small style="color:#0284c7;font-weight:600;"><i class="fa-solid fa-clock"></i> <?= htmlspecialchars(format_order_eta_text($so)) ?></small></p>
+                                <?= render_order_eta_live($so) ?>
                                 <p><small>Thời gian: <?= htmlspecialchars($so['created_at']) ?></small></p>
                             </div>
                         <?php endforeach; ?>

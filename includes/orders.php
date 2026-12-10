@@ -7,13 +7,20 @@ require_once __DIR__ . '/foods.php';
 
 function get_order_badge_class($status) {
     $map = [
+        'Chờ quán xác nhận' => 'badge-placed',
+        'Đang làm' => 'badge-preparing',
+        'Đã lấy đơn' => 'badge-preparing',
+        'Đang giao' => 'badge-shipping',
+        'Sắp đến' => 'badge-shipping',
+        'Đã đến' => 'badge-active',
+        'Đã giao' => 'badge-done',
+        'Đã hủy' => 'badge-cancel',
+        // Legacy compatibility
         'Chờ xác nhận' => 'badge-placed',
         'Chờ xác nhận QR' => 'badge-qr',
         'Đã đặt' => 'badge-placed',
         'Đang chuẩn bị' => 'badge-preparing',
-        'Đang giao' => 'badge-shipping',
-        'Hoàn thành' => 'badge-done',
-        'Đã hủy' => 'badge-cancel'
+        'Hoàn thành' => 'badge-done'
     ];
     return $map[$status] ?? 'badge-user';
 }
@@ -21,13 +28,20 @@ function get_order_badge_class($status) {
 function get_next_order_statuses($current_status) {
     $current = trim((string)$current_status);
     $transitions = [
-        'Chờ xác nhận' => ['Chờ xác nhận', 'Đang chuẩn bị', 'Đang giao', 'Hoàn thành', 'Đã hủy'],
-        'Đã đặt' => ['Đã đặt', 'Đang chuẩn bị', 'Đang giao', 'Hoàn thành', 'Đã hủy'],
-        'Chờ xác nhận QR' => ['Chờ xác nhận QR', 'Chờ xác nhận', 'Đang chuẩn bị', 'Đang giao', 'Hoàn thành', 'Đã hủy'],
-        'Đang chuẩn bị' => ['Đang chuẩn bị', 'Đang giao', 'Hoàn thành', 'Đã hủy'],
-        'Đang giao' => ['Đang giao', 'Hoàn thành', 'Đã hủy'],
-        'Hoàn thành' => ['Hoàn thành'],
-        'Đã hủy' => ['Đã hủy']
+        'Chờ quán xác nhận' => ['Chờ quán xác nhận', 'Đang làm', 'Đã lấy đơn', 'Đang giao', 'Sắp đến', 'Đã đến', 'Đã giao', 'Đã hủy'],
+        'Đang làm' => ['Đang làm', 'Đã lấy đơn', 'Đang giao', 'Sắp đến', 'Đã đến', 'Đã giao', 'Đã hủy'],
+        'Đã lấy đơn' => ['Đã lấy đơn', 'Đang giao', 'Sắp đến', 'Đã đến', 'Đã giao', 'Đã hủy'],
+        'Đang giao' => ['Đang giao', 'Sắp đến', 'Đã đến', 'Đã giao', 'Đã hủy'],
+        'Sắp đến' => ['Sắp đến', 'Đã đến', 'Đã giao', 'Đã hủy'],
+        'Đã đến' => ['Đã đến', 'Đã giao', 'Đã hủy'],
+        'Đã giao' => ['Đã giao'],
+        'Đã hủy' => ['Đã hủy'],
+        // Legacy mapping
+        'Chờ xác nhận' => ['Chờ xác nhận', 'Đang làm', 'Đã lấy đơn', 'Đang giao', 'Sắp đến', 'Đã đến', 'Đã giao', 'Đã hủy'],
+        'Đã đặt' => ['Đã đặt', 'Đang làm', 'Đã lấy đơn', 'Đang giao', 'Sắp đến', 'Đã đến', 'Đã giao', 'Đã hủy'],
+        'Chờ xác nhận QR' => ['Chờ xác nhận QR', 'Chờ quán xác nhận', 'Đang làm', 'Đã lấy đơn', 'Đang giao', 'Sắp đến', 'Đã đến', 'Đã giao', 'Đã hủy'],
+        'Đang chuẩn bị' => ['Đang chuẩn bị', 'Đã lấy đơn', 'Đang giao', 'Sắp đến', 'Đã đến', 'Đã giao', 'Đã hủy'],
+        'Hoàn thành' => ['Hoàn thành']
     ];
     return $transitions[$current] ?? get_allowed_order_statuses();
 }
@@ -37,28 +51,92 @@ function format_order_eta_text($order) {
     $deliv = max(5, (int)($order['delivery_minutes'] ?? 20));
     $total = $prep + $deliv;
     $status = (string)($order['order_status'] ?? '');
-    $base = "Chuẩn bị: {$prep} phút • Giao hàng: {$deliv} phút • Dự kiến {$total} phút đến";
-    if ($status === 'Đang giao') {
-        return "Chuẩn bị xong ({$prep}p) • Đang giao: còn khoảng {$deliv} phút nữa đến";
-    }
-    if ($status === 'Đang chuẩn bị') {
-        return "Đang nấu ({$prep}p) + Giao ({$deliv}p) • Còn khoảng {$total} phút đến";
-    }
-    if ($status === 'Hoàn thành') {
-        return "Đã giao thành công (chuẩn bị {$prep}p + giao {$deliv}p)";
+    if ($status === 'Đã giao' || $status === 'Hoàn thành') {
+        return "Đã giao thành công (dự tính tổng: {$total} phút = chuẩn bị {$prep}p + giao {$deliv}p)";
     }
     if ($status === 'Đã hủy') {
-        return "Đơn đã hủy";
+        return "Đơn hàng đã hủy";
     }
-    return $base;
+    if ($status === 'Đã đến') {
+        return "Tài xế đã đến điểm giao! Vui lòng ra nhận hàng (dự tính tổng: {$total} phút)";
+    }
+    if ($status === 'Sắp đến') {
+        return "Dự tính tổng: {$total} phút • Tài xế sắp đến nơi (còn vài phút)";
+    }
+    if ($status === 'Đang giao') {
+        return "Dự tính tổng: {$total} phút (chuẩn bị {$prep}p + giao {$deliv}p) • Đang giao hàng";
+    }
+    if ($status === 'Đã lấy đơn') {
+        return "Dự tính tổng: {$total} phút • Tài xế đã lấy đơn và chuẩn bị xuất phát";
+    }
+    if ($status === 'Đang làm' || $status === 'Đang chuẩn bị') {
+        return "Dự tính tổng: {$total} phút (chuẩn bị {$prep}p + giao {$deliv}p) • Quán đang làm món";
+    }
+    return "Dự tính tổng: {$total} phút (chuẩn bị {$prep}p + giao {$deliv}p)";
 }
 
-function create_order($user_id, $customer_name, $customer_phone, $customer_address, $order_note, $payment_method, $voucher_code, $discount_amount, $total_amount, $cart_items, $initial_status = 'Chờ xác nhận', &$out_order_id = null, $shipping_fee = 0) {
+function render_order_eta_live($order) {
+    $prep = max(5, (int)($order['prep_minutes'] ?? 15));
+    $deliv = max(5, (int)($order['delivery_minutes'] ?? 20));
+    $total = $prep + $deliv;
+    $created_ts = !empty($order['created_at']) ? strtotime((string)$order['created_at']) : time();
+    if (!$created_ts || $created_ts <= 0) {
+        $created_ts = time();
+    }
+    $eta_ts = $created_ts + ($total * 60);
+    $eta_hm = date('H:i', $eta_ts);
+    $status = (string)($order['order_status'] ?? '');
+    $fallback = format_order_eta_text($order);
+
+    return '<div class="live-order-eta" data-status="' . htmlspecialchars($status) . '" data-prep="' . $prep . '" data-deliv="' . $deliv . '" data-total="' . $total . '" data-eta-ts="' . $eta_ts . '" data-eta-hm="' . htmlspecialchars($eta_hm) . '">'
+        . '<i class="fa-solid fa-clock"></i> <span class="eta-live-text">' . htmlspecialchars($fallback) . '</span>'
+        . '</div>';
+}
+
+function render_order_stepper($status) {
+    $clean = trim((string)$status);
+    if ($clean === 'Đã hủy') {
+        return '<div class="order-stepper-cancelled"><i class="fa-solid fa-ban"></i> Đơn hàng đã bị hủy</div>';
+    }
+    $legacy_map = [
+        'Chờ xác nhận' => 'Chờ quán xác nhận',
+        'Đã đặt' => 'Chờ quán xác nhận',
+        'Chờ xác nhận QR' => 'Chờ quán xác nhận',
+        'Đang chuẩn bị' => 'Đang làm',
+        'Hoàn thành' => 'Đã giao'
+    ];
+    if (isset($legacy_map[$clean])) {
+        $clean = $legacy_map[$clean];
+    }
+    $steps = get_order_progress_steps();
+    $cur_idx = array_search($clean, $steps, true);
+    if ($cur_idx === false) {
+        $cur_idx = 0;
+    }
+    $last_idx = count($steps) - 1;
+    $html = '<div class="order-stepper">';
+    foreach ($steps as $idx => $label) {
+        $cls = '';
+        if ($cur_idx === $last_idx) {
+            $cls = 'done';
+        } elseif ($idx < $cur_idx) {
+            $cls = 'done';
+        } elseif ($idx === $cur_idx) {
+            $cls = 'active';
+        }
+        $icon = ($cls === 'done') ? '<i class="fa-solid fa-check"></i>' : (string)($idx + 1);
+        $html .= '<div class="order-step ' . $cls . '"><span class="step-dot">' . $icon . '</span><span class="step-lbl">' . htmlspecialchars($label) . '</span></div>';
+    }
+    $html .= '</div>';
+    return $html;
+}
+
+function create_order($user_id, $customer_name, $customer_phone, $customer_address, $order_note, $payment_method, $voucher_code, $discount_amount, $total_amount, $cart_items, $initial_status = 'Chờ quán xác nhận', &$out_order_id = null, $shipping_fee = 0) {
     global $conn;
     connect_db();
 
     if (!in_array($initial_status, get_allowed_order_statuses(), true)) {
-        $initial_status = 'Chờ xác nhận';
+        $initial_status = 'Chờ quán xác nhận';
     }
     $clean_method = normalize_payment_method($payment_method);
     $discount_int = (int)$discount_amount;
@@ -401,9 +479,9 @@ function cancel_order_by_customer($order_id, $user_id = null, $guest_codes = [],
             throw new Exception('Bạn không có quyền hủy đơn hàng này.');
         }
 
-        $cancelable = ['Chờ xác nhận', 'Đã đặt', 'Chờ xác nhận QR'];
+        $cancelable = ['Chờ quán xác nhận', 'Chờ xác nhận', 'Đã đặt', 'Chờ xác nhận QR'];
         if (!in_array($order['order_status'], $cancelable, true)) {
-            throw new Exception('Chỉ có thể hủy đơn khi đơn đang ở trạng thái "Chờ xác nhận". Đơn hiện ở trạng thái "' . $order['order_status'] . '".');
+            throw new Exception('Chỉ có thể hủy đơn khi đơn đang ở trạng thái "Chờ quán xác nhận". Đơn hiện ở trạng thái "' . $order['order_status'] . '".');
         }
 
         $upd = mysqli_prepare($conn, "UPDATE tb_orders SET order_status = 'Đã hủy' WHERE order_id = ? AND order_status = ?");
@@ -1137,7 +1215,7 @@ function approve_qr_request($token, $admin_note = '', &$err = '') {
 
         if ($req['request_type'] === 'order' && !empty($req['order_id'])) {
             $oid = (int)$req['order_id'];
-            $upd_order = mysqli_prepare($conn, "UPDATE tb_orders SET order_status = 'Chờ xác nhận' WHERE order_id = ? AND order_status = 'Chờ xác nhận QR'");
+            $upd_order = mysqli_prepare($conn, "UPDATE tb_orders SET order_status = 'Chờ quán xác nhận' WHERE order_id = ? AND order_status = 'Chờ xác nhận QR'");
             mysqli_stmt_bind_param($upd_order, 'i', $oid);
             mysqli_stmt_execute($upd_order);
             mysqli_stmt_close($upd_order);

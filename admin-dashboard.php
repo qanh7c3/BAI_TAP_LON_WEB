@@ -27,11 +27,11 @@ $order_shipping = 0;
 $order_completed = 0;
 $completed_revenue = 0;
 foreach ($orders as $o) {
-    if (in_array($o['order_status'], ['Chờ xác nhận', 'Chờ xác nhận QR', 'Đã đặt', 'Đang chuẩn bị'], true)) {
+    if (in_array($o['order_status'], ['Chờ quán xác nhận', 'Đang làm', 'Đã lấy đơn', 'Chờ xác nhận', 'Chờ xác nhận QR', 'Đã đặt', 'Đang chuẩn bị'], true)) {
         $order_placed++;
-    } elseif ($o['order_status'] === 'Đang giao') {
+    } elseif (in_array($o['order_status'], ['Đang giao', 'Sắp đến', 'Đã đến'], true)) {
         $order_shipping++;
-    } elseif ($o['order_status'] === 'Hoàn thành') {
+    } elseif (in_array($o['order_status'], ['Đã giao', 'Hoàn thành'], true)) {
         $order_completed++;
         $completed_revenue += (int)$o['total_amount'];
     }

@@ -91,9 +91,9 @@ $history_orders = [];
 
 foreach ($orders as $o) {
     $o['items'] = get_order_items((int)$o['order_id']);
-    if (in_array($o['order_status'], ['Chờ xác nhận', 'Chờ xác nhận QR', 'Đã đặt', 'Đang chuẩn bị'], true)) {
+    if (in_array($o['order_status'], ['Chờ quán xác nhận', 'Đang làm', 'Đã lấy đơn', 'Chờ xác nhận', 'Chờ xác nhận QR', 'Đã đặt', 'Đang chuẩn bị'], true)) {
         $placed_orders[] = $o;
-    } elseif ($o['order_status'] === 'Đang giao') {
+    } elseif (in_array($o['order_status'], ['Đang giao', 'Sắp đến', 'Đã đến'], true)) {
         $shipping_orders[] = $o;
     } else {
         $history_orders[] = $o;
@@ -138,7 +138,8 @@ ob_start();
                     </div>
                     <p><strong>Người nhận:</strong> <?= htmlspecialchars($searched_order['customer_name']) ?> - <?= htmlspecialchars($searched_order['customer_phone']) ?></p>
                     <p><strong>Địa chỉ:</strong> <?= htmlspecialchars($searched_order['customer_address']) ?></p>
-                    <p style="color:#0284c7;font-weight:600;"><i class="fa-solid fa-clock"></i> <?= htmlspecialchars(format_order_eta_text($searched_order)) ?></p>
+                    <?= render_order_stepper($searched_order['order_status']) ?>
+                    <?= render_order_eta_live($searched_order) ?>
                     <p><strong>Thanh toán:</strong> <?= htmlspecialchars(format_payment_method($searched_order['payment_method'])) ?> | <strong>Phí ship:</strong> <?= ((int)($searched_order['shipping_fee'] ?? 0) === 0) ? 'Miễn phí' : number_format((int)$searched_order['shipping_fee'], 0, ',', '.') . 'đ' ?> | <strong>Tổng:</strong> <?= number_format((int)$searched_order['total_amount'], 0, ',', '.') ?>đ</p>
                     <?php if (!empty($searched_order['items'])): ?>
                         <ul style="margin:6px 0 0 18px;font-size:14px;">
@@ -179,9 +180,9 @@ ob_start();
 
         <div class="orders-split-grid">
             <div class="order-column-box">
-                <h3><i class="fa-solid fa-clipboard-check"></i> Đơn hàng đã đặt (<?= count($placed_orders) ?>)</h3>
+                <h3><i class="fa-solid fa-clipboard-check"></i> Chờ quán xác nhận / Đang chuẩn bị (<?= count($placed_orders) ?>)</h3>
                 <?php if (empty($placed_orders)): ?>
-                    <p style="color:#64748b;">Không có đơn hàng nào ở trạng thái đã đặt.</p>
+                    <p style="color:#64748b;">Không có đơn hàng nào đang chờ xử lý.</p>
                 <?php else: ?>
                     <?php foreach ($placed_orders as $po): ?>
                         <div class="order-card">
@@ -191,7 +192,8 @@ ob_start();
                             </div>
                             <p><strong>Khách nhận:</strong> <?= htmlspecialchars($po['customer_name']) ?> (<?= htmlspecialchars($po['customer_phone']) ?>)</p>
                             <p><strong>Địa chỉ:</strong> <?= htmlspecialchars($po['customer_address']) ?></p>
-                            <p style="color:#0284c7;font-size:13px;font-weight:600;"><i class="fa-solid fa-clock"></i> <?= htmlspecialchars(format_order_eta_text($po)) ?></p>
+                            <?= render_order_stepper($po['order_status']) ?>
+                            <?= render_order_eta_live($po) ?>
                             <p><strong>Thanh toán:</strong> <?= htmlspecialchars(format_payment_method($po['payment_method'])) ?> | <strong>Phí ship:</strong> <?= ((int)($po['shipping_fee'] ?? 0) === 0) ? 'Miễn phí' : number_format((int)$po['shipping_fee'], 0, ',', '.') . 'đ' ?> | <strong>Tổng:</strong> <?= number_format((int)$po['total_amount'], 0, ',', '.') ?>đ</p>
                             <?php if (!empty($po['items'])): ?>
                                 <ul style="margin:6px 0 0 18px;font-size:13px;color:#475569;">
@@ -202,7 +204,7 @@ ob_start();
                             <?php endif; ?>
                             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap;">
                                 <small>Đặt lúc: <?= htmlspecialchars($po['created_at']) ?></small>
-                                <?php if (in_array($po['order_status'], ['Chờ xác nhận', 'Đã đặt', 'Chờ xác nhận QR'], true)): ?>
+                                <?php if (in_array($po['order_status'], ['Chờ quán xác nhận', 'Chờ xác nhận', 'Đã đặt', 'Chờ xác nhận QR'], true)): ?>
                                     <form method="post" action="donhang.php" style="margin:0;">
                                         <input type="hidden" name="cancel_order_id" value="<?= (int)$po['order_id'] ?>">
                                         <button type="submit" class="btn-delete" style="padding:5px 12px;font-size:12px;cursor:pointer;" onclick="return confirm('Bạn chắc chắn muốn hủy đơn hàng #<?= htmlspecialchars($po['order_code'], ENT_QUOTES) ?>?');">Hủy đơn</button>
@@ -215,7 +217,7 @@ ob_start();
             </div>
 
             <div class="order-column-box">
-                <h3><i class="fa-solid fa-motorcycle"></i> Đơn hàng đang giao (<?= count($shipping_orders) ?>)</h3>
+                <h3><i class="fa-solid fa-motorcycle"></i> Đang giao / Sắp đến / Đã đến (<?= count($shipping_orders) ?>)</h3>
                 <?php if (empty($shipping_orders)): ?>
                     <p style="color:#64748b;">Hiện không có đơn hàng nào đang giao.</p>
                 <?php else: ?>
@@ -227,7 +229,8 @@ ob_start();
                             </div>
                             <p><strong>Khách nhận:</strong> <?= htmlspecialchars($so['customer_name']) ?> (<?= htmlspecialchars($so['customer_phone']) ?>)</p>
                             <p><strong>Địa chỉ:</strong> <?= htmlspecialchars($so['customer_address']) ?></p>
-                            <p style="color:#0284c7;font-size:13px;font-weight:600;"><i class="fa-solid fa-clock"></i> <?= htmlspecialchars(format_order_eta_text($so)) ?></p>
+                            <?= render_order_stepper($so['order_status']) ?>
+                            <?= render_order_eta_live($so) ?>
                             <p><strong>Thanh toán:</strong> <?= htmlspecialchars(format_payment_method($so['payment_method'])) ?> | <strong>Phí ship:</strong> <?= ((int)($so['shipping_fee'] ?? 0) === 0) ? 'Miễn phí' : number_format((int)$so['shipping_fee'], 0, ',', '.') . 'đ' ?> | <strong>Tổng:</strong> <?= number_format((int)$so['total_amount'], 0, ',', '.') ?>đ</p>
                             <?php if (!empty($so['items'])): ?>
                                 <ul style="margin:6px 0 0 18px;font-size:13px;color:#475569;">
@@ -282,7 +285,7 @@ ob_start();
 
         <?php if (!empty($history_orders)): ?>
             <div class="order-column-box" style="margin-top:20px;">
-                <h3><i class="fa-solid fa-clock-rotate-left"></i> Lịch sử đơn đồ ăn (Hoàn thành / Đã hủy)</h3>
+                <h3><i class="fa-solid fa-clock-rotate-left"></i> Lịch sử đơn đồ ăn (Đã giao / Đã hủy)</h3>
                 <?php foreach ($history_orders as $ho): ?>
                     <div class="order-card">
                         <div class="order-card-head">

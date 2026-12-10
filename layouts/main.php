@@ -180,6 +180,56 @@ if (!empty($_SESSION['cart'])) {
                 window.showAppAlert(pickedType, titleMap[pickedType], chunks.join(''));
             }
         });
+
+        function refreshLiveOrderEtas() {
+            var nodes = document.querySelectorAll('.live-order-eta');
+            if (!nodes || nodes.length === 0) return;
+            var nowSec = Math.floor(Date.now() / 1000);
+            nodes.forEach(function(el) {
+                var span = el.querySelector('.eta-live-text');
+                if (!span) return;
+                var st = el.getAttribute('data-status') || '';
+                var prep = parseInt(el.getAttribute('data-prep') || '15', 10);
+                var deliv = parseInt(el.getAttribute('data-deliv') || '20', 10);
+                var total = parseInt(el.getAttribute('data-total') || String(prep + deliv), 10);
+                var etaTs = parseInt(el.getAttribute('data-eta-ts') || '0', 10);
+                var etaHm = el.getAttribute('data-eta-hm') || '';
+
+                if (st === 'Đã giao' || st === 'Hoàn thành') {
+                    span.textContent = 'Đã giao thành công (dự tính tổng: ' + total + ' phút = ' + prep + 'p làm + ' + deliv + 'p giao)';
+                    return;
+                }
+                if (st === 'Đã hủy') {
+                    span.textContent = 'Đơn hàng đã hủy';
+                    return;
+                }
+                if (st === 'Đã đến') {
+                    span.textContent = 'Tài xế đã đến điểm giao! Vui lòng ra nhận hàng (dự tính tổng: ' + total + ' phút)';
+                    return;
+                }
+
+                var diff = etaTs - nowSec;
+                var remainText = '';
+                if (diff > 0) {
+                    var mins = Math.floor(diff / 60);
+                    var secs = diff % 60;
+                    var secStr = (secs < 10 ? '0' : '') + secs;
+                    remainText = 'Còn ' + mins + 'p ' + secStr + 's (dự kiến lúc ' + etaHm + ')';
+                } else {
+                    remainText = (st === 'Sắp đến') ? 'Sắp giao tới nơi (chỉ còn ít phút)' : 'Đang hoàn tất giao hàng (dự kiến lúc ' + etaHm + ')';
+                }
+
+                if (st === 'Sắp đến') {
+                    span.textContent = 'Dự tính tổng: ' + total + ' phút • Tài xế sắp đến — ' + remainText;
+                } else {
+                    span.textContent = 'Dự tính tổng: ' + total + ' phút (chuẩn bị ' + prep + 'p + giao ' + deliv + 'p) • ' + remainText;
+                }
+            });
+        }
+        document.addEventListener('DOMContentLoaded', function() {
+            refreshLiveOrderEtas();
+            setInterval(refreshLiveOrderEtas, 1000);
+        });
     })();
     </script>
 </body>

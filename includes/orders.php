@@ -240,29 +240,12 @@ function render_order_stepper($status_or_order) {
     $icon_cls = $is_qr_wait ? 'fa-qrcode' : ($icons[$cur_idx] ?? 'fa-receipt');
     $state_cls = ($cur_idx === $total_steps - 1) ? 'is-done' : ($cur_idx >= 3 ? 'is-shipping' : 'is-active');
 
-    $next_html = '';
-    if ($is_qr_wait) {
-        $next_html = 'Đang chờ Admin xác nhận thanh toán chuyển khoản QR';
-    } elseif ($cur_idx >= $total_steps - 1) {
-        $next_html = 'Đơn hàng đã được giao thành công';
-    } elseif ($has_schedule && isset($schedule[$cur_idx + 1])) {
-        $remain = max(0, $schedule[$cur_idx + 1]['ts'] - time());
-        $rm = floor($remain / 60);
-        $rs = $remain % 60;
-        $rtxt = sprintf('%02dp %02ds', $rm, $rs);
-        $next_lbl = htmlspecialchars($schedule[$cur_idx + 1]['status']);
-        $next_html = 'Tự động cập nhật sang <strong>' . $next_lbl . '</strong> sau <span class="next-step-countdown">' . $rtxt . '</span>';
-    } else {
-        $next_html = 'Trạng thái hiện tại được cập nhật tự động theo tiến độ xử lý';
-    }
-
     return '<div class="order-stepper ' . $state_cls . '" data-status="' . htmlspecialchars($raw_status) . '" data-step-idx="' . $cur_idx . '" data-schedule="' . $schedule_json . '">'
         . '<div class="order-single-top">'
         . '<span class="order-single-label"><i class="fa-solid ' . $icon_cls . ' single-step-icon"></i> <strong class="single-step-text">' . htmlspecialchars($raw_status) . '</strong></span>'
         . '<span class="order-single-count">Bước <span class="single-step-num">' . $step_num . '</span>/' . $total_steps . '</span>'
         . '</div>'
         . '<div class="order-progress-track"><div class="order-progress-fill" style="width:' . $pct . '%;"></div></div>'
-        . '<div class="order-single-next">' . $next_html . '</div>'
         . '</div>';
 }
 

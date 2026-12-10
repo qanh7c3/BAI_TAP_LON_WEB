@@ -248,22 +248,11 @@ if (!empty($_SESSION['cart'])) {
                     var numEl = box.querySelector('.single-step-num');
                     var fillEl = box.querySelector('.order-progress-fill');
                     var iconEl = box.querySelector('.single-step-icon');
-                    var nextEl = box.querySelector('.order-single-next');
 
                     if (txtEl) txtEl.textContent = curStepObj.status;
                     if (numEl) numEl.textContent = String(stepNum);
                     if (fillEl) fillEl.style.width = pct + '%';
                     if (iconEl) iconEl.className = 'fa-solid ' + (stepIcons[effIdx] || 'fa-receipt') + ' single-step-icon';
-
-                    if (nextEl) {
-                        if (effIdx >= totalSteps - 1) {
-                            nextEl.textContent = 'Đơn hàng đã được giao thành công';
-                        } else {
-                            var nextObj = sched[effIdx + 1];
-                            var rem = Math.max(0, nextObj.ts - nowSec);
-                            nextEl.innerHTML = 'Tự động cập nhật sang <strong>' + nextObj.status + '</strong> sau <span class="next-step-countdown">' + formatMmSs(rem) + '</span>';
-                        }
-                    }
 
                     var card = box.closest('.order-card, .order-lookup-card');
                     if (card) {

@@ -123,6 +123,7 @@ ob_start();
                                     <?php if ((int)$o['discount_amount'] > 0): ?>
                                         <br><small style="color:#16a34a;">Giảm: -<?= number_format((int)$o['discount_amount'], 0, ',', '.') ?>đ</small>
                                     <?php endif; ?>
+                                    <br><small style="color:#0284c7;"><?= htmlspecialchars(format_order_eta_text($o)) ?></small>
                                 </td>
                                 <td>
                                     <span class="badge <?= get_order_badge_class($o['order_status']) ?>"><?= htmlspecialchars($o['order_status']) ?></span>
@@ -181,7 +182,14 @@ ob_start();
                                 </td>
                                 <td>
                                     <?= htmlspecialchars($service_labels[$c['service_type']] ?? $c['service_type']) ?><br>
-                                    <strong><?= (int)$c['meal_quantity'] ?> suất</strong>
+                                    <strong><?= (int)$c['meal_quantity'] ?> phần/suất</strong>
+                                    <?php $c_items = get_catering_selected_items($c); if (!empty($c_items)): ?>
+                                        <ul style="margin:4px 0 0 16px;font-size:12px;color:#475569;padding:0;">
+                                            <?php foreach ($c_items as $ci): ?>
+                                                <li><?= htmlspecialchars($ci['food_name']) ?> × <?= (int)$ci['quantity'] ?></li>
+                                            <?php endforeach; ?>
+                                        </ul>
+                                    <?php endif; ?>
                                 </td>
                                 <td>
                                     <strong><?= htmlspecialchars($c['serve_date']) ?> <?= htmlspecialchars($c['serve_time'] ?? '') ?></strong><br>

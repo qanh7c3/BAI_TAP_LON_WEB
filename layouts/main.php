@@ -54,7 +54,8 @@ if (!empty($_SESSION['cart'])) {
         </nav>
         <div class="user-action" style="margin-top:8px;">
             <?php if ($current_user): ?>
-                <span>Xin chào: <strong><?= htmlspecialchars($current_user) ?></strong> (<?= htmlspecialchars($current_rank) ?>)</span> |
+                <span>Xin chào: <a href="profile.php"><strong><?= htmlspecialchars($current_user) ?></strong></a> (<?= htmlspecialchars($current_rank) ?>)</span> |
+                <a href="profile.php"><i class="fa-solid fa-user"></i> Trang cá nhân</a> |
                 <a href="doi-mat-khau.php">Đổi mật khẩu</a> |
                 <a href="logout.php">Đăng xuất</a>
             <?php else: ?>

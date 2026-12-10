@@ -158,6 +158,19 @@ function send_admin_notification($subject, $html_body, $to = null) {
     ];
 }
 
+function send_user_email($to_email, $subject, $html_body) {
+    $clean = trim((string)$to_email);
+    if ($clean === '' || !filter_var($clean, FILTER_VALIDATE_EMAIL)) {
+        return [
+            'ok' => false,
+            'status' => 'failed',
+            'error' => 'Địa chỉ Gmail nhận mã không hợp lệ.',
+            'recipient' => $clean
+        ];
+    }
+    return send_admin_notification($subject, $html_body, $clean);
+}
+
 function get_email_logs($limit = 50) {
     global $conn;
     connect_db();

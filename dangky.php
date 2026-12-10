@@ -11,6 +11,7 @@ $phone = '';
 $email = '';
 $preselect_rank = trim((string)($_GET['rank'] ?? 'Không hạng'));
 $member_rank = in_array($preselect_rank, get_allowed_ranks(), true) ? $preselect_rank : 'Không hạng';
+$billing_cycle = normalize_billing_cycle($_GET['cycle'] ?? 'monthly');
 $reg_payment_method = '';
 $payment_verify_code = '';
 
@@ -20,6 +21,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $p_check = validate_vn_phone($_POST['phone'] ?? '');
     $e_check = validate_gmail($_POST['email'] ?? '', true);
     $selected_rank = trim((string)($_POST['member_rank'] ?? 'Không hạng'));
+    $billing_cycle = normalize_billing_cycle($_POST['billing_cycle'] ?? 'monthly');
     $reg_payment_method = trim((string)($_POST['reg_payment_method'] ?? ''));
     $payment_verify_code = trim((string)($_POST['payment_verify_code'] ?? ''));
     $password = $_POST['password'] ?? '';
@@ -73,16 +75,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($reg_payment_method === '' && $payment_verify_code === '') {
                 $final_rank = 'Không hạng';
                 $reg_flag = 'no_payment';
-            } elseif ($reg_payment_method === '') {
-                $errors[] = 'Vui lòng chọn phương thức thanh toán (Tiền mặt hoặc Chuyển khoản QR).';
+            } elseif (normalize_payment_method($reg_payment_method) !== 'QR') {
+                $errors[] = 'Đăng ký hạng thành viên chỉ hỗ trợ thanh toán Chuyển khoản QR.';
             } else {
-                $reg_payment_method = normalize_payment_method($reg_payment_method);
+                $reg_payment_method = 'QR';
                 $pref_id = (int)($_SESSION['pending_payment_req']['register_membership'] ?? 0);
                 $verify_err = '';
                 $verified_req = validate_payment_code_only(
                     'register_membership',
                     $payment_verify_code,
-                    get_membership_price($selected_rank),
+                    get_membership_price($selected_rank, $billing_cycle),
                     $selected_rank,
                     $pref_id,
                     null,
@@ -97,7 +99,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         if (empty($errors)) {
-            $new_user_id = register_user($username, $password, $fullname, $phone, $email, $final_rank);
+            $new_user_id = register_user($username, $password, $fullname, $phone, $email, $final_rank, $billing_cycle);
             if ($new_user_id) {
                 if ($verified_req) {
                     $consume_err = '';
@@ -147,22 +149,27 @@ ob_start();
 
             <label for="member_rank">Hạng thành viên mong muốn:</label>
             <select id="member_rank" name="member_rank" onchange="toggleRankPaymentCard()">
-                <option value="Không hạng" data-price="0" <?= $member_rank === 'Không hạng' ? 'selected' : '' ?>>Không hạng - Miễn phí (0đ)</option>
-                <option value="Bạc" data-price="49000" <?= $member_rank === 'Bạc' ? 'selected' : '' ?>>Thành viên Bạc - 49.000đ / tháng (Giảm 5%)</option>
-                <option value="Vàng" data-price="99000" <?= $member_rank === 'Vàng' ? 'selected' : '' ?>>Thành viên Vàng - 99.000đ / tháng (Giảm 10%)</option>
-                <option value="Kim Cương" data-price="199000" <?= $member_rank === 'Kim Cương' ? 'selected' : '' ?>>Thành viên Kim Cương - 199.000đ / tháng (Giảm 15%)</option>
+                <option value="Không hạng" data-monthly="0" data-yearly="0" <?= $member_rank === 'Không hạng' ? 'selected' : '' ?>>Không hạng - Miễn phí (0đ)</option>
+                <option value="Bạc" data-monthly="49000" data-yearly="490000" <?= $member_rank === 'Bạc' ? 'selected' : '' ?>>Thành viên Bạc - 49.000đ/tháng hoặc 490.000đ/năm (Giảm 5%)</option>
+                <option value="Vàng" data-monthly="99000" data-yearly="990000" <?= $member_rank === 'Vàng' ? 'selected' : '' ?>>Thành viên Vàng - 99.000đ/tháng hoặc 990.000đ/năm (Giảm 10%)</option>
+                <option value="Kim Cương" data-monthly="199000" data-yearly="1990000" <?= $member_rank === 'Kim Cương' ? 'selected' : '' ?>>Thành viên Kim Cương - 199.000đ/tháng hoặc 1.990.000đ/năm (Giảm 15%)</option>
             </select>
 
             <div id="rank-payment-box" class="payment-verify-card" style="display:none;">
                 <h4><i class="fa-solid fa-shield-halved"></i> Xác thực thanh toán phí hạng: <span id="rank-fee-display">0đ</span></h4>
                 <p style="margin:0 0 10px;font-size:13px;color:#555;">
-                    Để kích hoạt hạng trả phí ngay khi đăng ký, vui lòng chọn phương thức thanh toán, gửi mã xác nhận tới Admin rồi nhập mã 6 số vào ô dưới. Nếu bỏ trống thanh toán, tài khoản mặc định là <strong>Không hạng</strong>.
+                    Để kích hoạt hạng trả phí ngay khi đăng ký, vui lòng chọn chu kỳ thanh toán & Chuyển khoản QR, sau đó nhập mã 6 số từ Admin. Nếu bỏ trống thanh toán, tài khoản mặc định là <strong>Không hạng</strong>. (Lưu ý: Hạng thành viên đã đăng ký nếu hủy giữa chừng sẽ không được hoàn tiền.)
                 </p>
+
+                <label for="billing_cycle">Chu kỳ đăng ký:</label>
+                <select id="billing_cycle" name="billing_cycle" onchange="toggleRankPaymentCard()">
+                    <option value="monthly" <?= $billing_cycle === 'monthly' ? 'selected' : '' ?>>Theo tháng (1 tháng)</option>
+                    <option value="yearly" <?= $billing_cycle === 'yearly' ? 'selected' : '' ?>>Theo năm (12 tháng — tiết kiệm 2 tháng)</option>
+                </select>
 
                 <label for="reg_payment_method">Phương thức thanh toán:</label>
                 <select id="reg_payment_method" name="reg_payment_method" onchange="toggleRegMethod()">
                     <option value="" <?= $reg_payment_method === '' ? 'selected' : '' ?>>-- Chưa thanh toán (đăng ký Không hạng) --</option>
-                    <option value="COD" <?= $reg_payment_method === 'COD' ? 'selected' : '' ?>>Thanh toán tiền mặt tại quầy (xác thực mã Admin)</option>
                     <option value="QR" <?= $reg_payment_method === 'QR' ? 'selected' : '' ?>>Chuyển khoản QR (xác thực mã Admin)</option>
                 </select>
 
@@ -202,13 +209,17 @@ ob_start();
 function toggleRankPaymentCard() {
     var sel = document.getElementById('member_rank');
     var box = document.getElementById('rank-payment-box');
+    var cycleEl = document.getElementById('billing_cycle');
+    var cycle = cycleEl ? cycleEl.value : 'monthly';
     var opt = sel.options[sel.selectedIndex];
-    var price = parseInt(opt.getAttribute('data-price') || '0', 10);
+    var attr = (cycle === 'yearly') ? 'data-yearly' : 'data-monthly';
+    var price = parseInt(opt.getAttribute(attr) || '0', 10);
     if (price > 0) {
         box.style.display = 'block';
-        var formatted = price.toLocaleString('vi-VN') + 'đ';
+        var suffix = (cycle === 'yearly') ? ' / năm' : ' / tháng';
+        var formatted = price.toLocaleString('vi-VN') + 'đ' + suffix;
         document.getElementById('rank-fee-display').innerText = formatted;
-        document.getElementById('reg-qr-amount').innerText = formatted;
+        document.getElementById('reg-qr-amount').innerText = price.toLocaleString('vi-VN') + 'đ';
     } else {
         box.style.display = 'none';
     }
@@ -259,6 +270,7 @@ function requestRegisterPaymentCode(btn) {
     fd.append('request_type', 'register_membership');
     fd.append('payment_method', method);
     fd.append('target_rank', rank);
+    fd.append('billing_cycle', document.getElementById('billing_cycle').value || 'monthly');
     fd.append('customer_name', document.getElementById('fullname').value || 'Khách đăng ký mới');
     fd.append('customer_phone', document.getElementById('phone').value || '');
     fd.append('customer_email', document.getElementById('email').value || '');

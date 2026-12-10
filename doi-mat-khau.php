@@ -5,24 +5,27 @@ require_once 'includes/validators.php';
 redirect_if_not_logged_in();
 
 $page_title = 'Đổi mật khẩu - Doof Food';
-$user_session = $_SESSION['user'];
+$user_session = refresh_session_user();
+$uid = (int)$user_session['user_id'];
 $msg_ok = '';
 $msg_err = '';
 $email = $user_session['email'] ?? '';
-$reason = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $current_password = $_POST['current_password'] ?? '';
+    $current_password = (string)($_POST['current_password'] ?? '');
     $e_check = validate_gmail($_POST['email'] ?? '', true);
     $email = $e_check['value'];
-    $new_password = $_POST['new_password'] ?? '';
-    $confirm_password = $_POST['confirm_password'] ?? '';
-    $reason = normalize_whitespace($_POST['reason'] ?? '');
+    $otp_code = trim((string)($_POST['otp_code'] ?? ''));
+    $new_password = (string)($_POST['new_password'] ?? '');
+    $confirm_password = (string)($_POST['confirm_password'] ?? '');
+    $reg_email = normalize_gmail($user_session['email'] ?? '');
 
-    if ($current_password === '' || !verify_user_password((int)$user_session['user_id'], $current_password)) {
+    if ($current_password === '' || !verify_user_password($uid, $current_password)) {
         $msg_err = 'Mật khẩu hiện tại không đúng.';
-    } elseif (!$e_check['valid']) {
-        $msg_err = $e_check['error'];
+    } elseif ($reg_email === '') {
+        $msg_err = 'Tài khoản chưa có Gmail đăng ký để xác thực OTP.';
+    } elseif (!$e_check['valid'] || $email !== $reg_email) {
+        $msg_err = 'Gmail nhập vào phải khớp với Gmail đã đăng ký của tài khoản.';
     } else {
         $pw_check = validate_strong_password($new_password);
         if (!$pw_check['valid']) {
@@ -32,18 +35,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($new_password !== $confirm_password) {
             $msg_err = 'Mật khẩu xác nhận không khớp.';
         } else {
-            $req_err = '';
-            $res = create_password_request((int)$user_session['user_id'], $email, $new_password, 'change', $reason, $req_err);
-            if ($res && $res['ok']) {
-                $msg_ok = 'Yêu cầu đổi mật khẩu đã được gửi tới Gmail Admin. Mật khẩu mới sẽ có hiệu lực sau khi Admin xác nhận phê duyệt!';
+            $otp_err = '';
+            if (!verify_and_consume_user_otp($uid, 'change_password', $otp_code, $otp_err)) {
+                $msg_err = $otp_err;
+            } elseif (change_user_password_direct($uid, $new_password)) {
+                $msg_ok = 'Đổi mật khẩu thành công! Bạn có thể sử dụng mật khẩu mới ngay bây giờ.';
             } else {
-                $msg_err = $req_err ?: 'Không thể gửi yêu cầu đổi mật khẩu.';
+                $msg_err = 'Không thể cập nhật mật khẩu lúc này.';
             }
         }
     }
 }
-
-$my_requests = get_user_password_requests((int)$user_session['user_id']);
 disconnect_db();
 
 ob_start();
@@ -53,7 +55,7 @@ ob_start();
         <section class="booking-section">
             <h2>Đổi mật khẩu tài khoản</h2>
             <p style="margin-bottom:14px;color:#475569;font-size:14px;">
-                Tài khoản: <strong><?= htmlspecialchars($user_session['username']) ?></strong> — Yêu cầu đổi mật khẩu sẽ được gửi về Gmail Admin để phê duyệt.
+                Tài khoản: <strong><?= htmlspecialchars($user_session['username']) ?></strong> — Vui lòng nhập mật khẩu hiện tại, Gmail đã đăng ký và mã OTP được gửi trực tiếp về Gmail của bạn.
             </p>
 
             <?php if ($msg_ok): ?>
@@ -65,10 +67,20 @@ ob_start();
 
             <form method="post" action="doi-mat-khau.php">
                 <label for="current_password">Mật khẩu hiện tại:</label>
-                <input type="password" id="current_password" name="current_password" placeholder="Nhập mật khẩu đang sử dụng để xác thực" required>
+                <input type="password" id="current_password" name="current_password" placeholder="Nhập mật khẩu đang sử dụng" required>
 
-                <label for="email">Gmail nhận thông báo:</label>
+                <label for="email">Gmail đã đăng ký:</label>
                 <input type="email" id="email" name="email" value="<?= htmlspecialchars($email) ?>" placeholder="tenban@gmail.com" required>
+
+                <div class="code-request-row" style="margin:8px 0;">
+                    <button type="button" class="btn-send-code" onclick="requestChangePwOtp(this)">
+                        <i class="fa-solid fa-paper-plane"></i> Gửi mã OTP về Gmail đã đăng ký
+                    </button>
+                </div>
+                <div id="chg-otp-status" class="code-status-msg"></div>
+
+                <label for="otp_code">Mã xác nhận 6 số từ Gmail:</label>
+                <input type="text" id="otp_code" name="otp_code" maxlength="6" pattern="\d{6}" placeholder="••••••" required>
 
                 <label for="new_password">Mật khẩu mới:</label>
                 <input type="password" id="new_password" name="new_password" placeholder="Ít nhất 8 ký tự gồm HOA, thường, số, ký tự đặc biệt" required>
@@ -76,54 +88,69 @@ ob_start();
                 <label for="confirm_password">Xác nhận mật khẩu mới:</label>
                 <input type="password" id="confirm_password" name="confirm_password" placeholder="Nhập lại mật khẩu mới" required>
 
-                <label for="reason">Lý do đổi mật khẩu (tùy chọn):</label>
-                <input type="text" id="reason" name="reason" value="<?= htmlspecialchars($reason) ?>" placeholder="VD: Đổi mật khẩu định kỳ">
-
-                <button type="submit">Gửi yêu cầu đổi mật khẩu tới Admin</button>
+                <button type="submit">Xác nhận đổi mật khẩu</button>
             </form>
+            <p style="margin-top:14px;"><a href="profile.php">Quay lại Trang cá nhân</a></p>
         </section>
-
-        <?php if (!empty($my_requests)): ?>
-            <section class="admin-card" style="max-width:760px;margin:24px auto;">
-                <div class="admin-card-header">
-                    <h3><i class="fa-solid fa-clock-rotate-left"></i> Lịch sử yêu cầu đổi mật khẩu gần đây</h3>
-                </div>
-                <div class="table-responsive">
-                    <table class="admin-table">
-                        <thead>
-                            <tr>
-                                <th>STT</th>
-                                <th>Loại yêu cầu</th>
-                                <th>Lý do</th>
-                                <th>Trạng thái</th>
-                                <th>Ngày gửi</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <?php foreach ($my_requests as $idx => $r): ?>
-                                <tr>
-                                    <td><?= $idx + 1 ?></td>
-                                    <td><?= $r['request_source'] === 'forgot' ? 'Quên mật khẩu' : 'Đổi mật khẩu' ?></td>
-                                    <td><?= htmlspecialchars($r['reason'] ?: '-') ?></td>
-                                    <td>
-                                        <?php if ($r['status'] === 'pending'): ?>
-                                            <span class="badge badge-qr">Chờ Admin duyệt</span>
-                                        <?php elseif ($r['status'] === 'approved'): ?>
-                                            <span class="badge badge-done">Đã duyệt</span>
-                                        <?php else: ?>
-                                            <span class="badge badge-cancel">Từ chối</span>
-                                        <?php endif; ?>
-                                    </td>
-                                    <td><?= htmlspecialchars($r['created_at']) ?></td>
-                                </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
-            </section>
-        <?php endif; ?>
     </div>
 </main>
+<script>
+function startSendOtpCooldown(btn, seconds, defaultHtml) {
+    if (!btn) return;
+    if (btn._cdTimer) clearInterval(btn._cdTimer);
+    var left = parseInt(seconds || 10, 10);
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-clock"></i> Đã gửi! Chờ gửi lại (' + left + 's)';
+    btn._cdTimer = setInterval(function() {
+        left--;
+        if (left <= 0) {
+            clearInterval(btn._cdTimer);
+            btn._cdTimer = null;
+            btn.disabled = false;
+            btn.innerHTML = defaultHtml;
+        } else {
+            btn.innerHTML = '<i class="fa-solid fa-clock"></i> Đã gửi! Chờ gửi lại (' + left + 's)';
+        }
+    }, 1000);
+}
+
+function requestChangePwOtp(btn) {
+    var defaultHtml = '<i class="fa-solid fa-paper-plane"></i> Gửi mã OTP về Gmail đã đăng ký';
+    var st = document.getElementById('chg-otp-status');
+    var fd = new FormData();
+    fd.append('purpose', 'change_password');
+    fd.append('current_password', document.getElementById('current_password').value || '');
+    fd.append('current_email', document.getElementById('email').value || '');
+
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Đang gửi mã...';
+
+    fetch('api-user-otp.php', { method: 'POST', body: fd })
+        .then(function(r) { return r.json(); })
+        .then(function(res) {
+            if (res.ok) {
+                st.className = 'code-status-msg ok';
+                st.innerText = res.message;
+                startSendOtpCooldown(btn, res.cooldown || 10, defaultHtml);
+            } else if (res.cooldown_remaining) {
+                st.className = 'code-status-msg err';
+                st.innerText = res.error;
+                startSendOtpCooldown(btn, res.cooldown_remaining, defaultHtml);
+            } else {
+                btn.disabled = false;
+                btn.innerHTML = defaultHtml;
+                st.className = 'code-status-msg err';
+                st.innerText = res.error || 'Không thể gửi mã OTP.';
+            }
+        })
+        .catch(function() {
+            btn.disabled = false;
+            btn.innerHTML = defaultHtml;
+            st.className = 'code-status-msg err';
+            st.innerText = 'Lỗi kết nối khi gửi mã.';
+        });
+}
+</script>
 <?php
 $content = ob_get_clean();
 include 'layouts/main.php';

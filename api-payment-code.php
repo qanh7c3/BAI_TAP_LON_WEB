@@ -24,18 +24,27 @@ $cust_name = normalize_whitespace($_POST['customer_name'] ?? ($_SESSION['user'][
 $cust_phone = normalize_vn_phone($_POST['customer_phone'] ?? ($_SESSION['user']['phone'] ?? ''));
 $cust_email = normalize_gmail($_POST['customer_email'] ?? ($_SESSION['user']['email'] ?? ''));
 $target_rank = '';
+$billing_cycle = normalize_billing_cycle($_POST['billing_cycle'] ?? 'monthly');
 $amount = 0;
 
 if ($request_type === 'register_membership') {
+    if ($payment_method !== 'QR') {
+        echo json_encode(['ok' => false, 'error' => 'Đăng ký hạng thành viên chỉ hỗ trợ thanh toán Chuyển khoản QR.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
     $target_rank = trim((string)($_POST['target_rank'] ?? ''));
     if (!in_array($target_rank, ['Bạc', 'Vàng', 'Kim Cương'], true)) {
         echo json_encode(['ok' => false, 'error' => 'Vui lòng chọn hạng thành viên trả phí hợp lệ (Bạc, Vàng hoặc Kim Cương).'], JSON_UNESCAPED_UNICODE);
         exit;
     }
-    $amount = get_membership_price($target_rank);
+    $amount = get_membership_price($target_rank, $billing_cycle);
 } elseif ($request_type === 'upgrade_membership') {
     if (!is_logged_in()) {
         echo json_encode(['ok' => false, 'error' => 'Vui lòng đăng nhập để nâng cấp hạng thành viên.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    if ($payment_method !== 'QR') {
+        echo json_encode(['ok' => false, 'error' => 'Nâng cấp hạng thành viên chỉ hỗ trợ thanh toán Chuyển khoản QR.'], JSON_UNESCAPED_UNICODE);
         exit;
     }
     $target_rank = trim((string)($_POST['target_rank'] ?? ''));
@@ -48,7 +57,7 @@ if ($request_type === 'register_membership') {
         echo json_encode(['ok' => false, 'error' => "Bạn đang ở hạng $current_rank. Chỉ có thể nâng cấp lên hạng cao hơn hạng hiện tại."], JSON_UNESCAPED_UNICODE);
         exit;
     }
-    $amount = get_membership_price($target_rank);
+    $amount = get_membership_price($target_rank, $billing_cycle);
 } elseif ($request_type === 'order') {
     if ($payment_method === 'COD') {
         echo json_encode(['ok' => false, 'error' => 'Thanh toán tiền mặt (COD) không cần lấy mã xác nhận Admin, bạn có thể bấm Đặt hàng ngay!'], JSON_UNESCAPED_UNICODE);
@@ -64,19 +73,21 @@ if ($request_type === 'register_membership') {
         $cust_name = 'Khách đặt món';
     }
 } elseif ($request_type === 'catering_deposit') {
-    $service_type = trim((string)($_POST['service_type'] ?? ''));
-    $q_check = validate_catering_quantity($_POST['meal_quantity'] ?? 0, 10, 500);
-    if (!array_key_exists($service_type, get_catering_service_prices())) {
-        echo json_encode(['ok' => false, 'error' => 'Vui lòng chọn loại dịch vụ đặt tiệc trước khi lấy mã đặt cọc.'], JSON_UNESCAPED_UNICODE);
+    if ($payment_method !== 'QR') {
+        echo json_encode(['ok' => false, 'error' => 'Đặt tiệc chỉ hỗ trợ thanh toán đặt cọc qua Chuyển khoản QR.'], JSON_UNESCAPED_UNICODE);
         exit;
     }
-    if (!$q_check['valid']) {
-        echo json_encode(['ok' => false, 'error' => $q_check['error']], JSON_UNESCAPED_UNICODE);
-        exit;
-    }
+    $party_tier = trim((string)($_POST['party_tier'] ?? ''));
+    $custom_guests = $_POST['custom_guests'] ?? 0;
+    $food_qty = $_POST['food_qty'] ?? [];
+    $avail_foods = get_all_foods(true);
     $user_rank = $_SESSION['user']['member_rank'] ?? 'Không hạng';
-    $pricing = calculate_catering_pricing($service_type, $q_check['value'], $user_rank);
-    $amount = (int)$pricing['deposit_amount'];
+    $calc = calculate_catering_from_foods($party_tier, $custom_guests, $food_qty, $avail_foods, $user_rank);
+    if (!$calc['valid']) {
+        echo json_encode(['ok' => false, 'error' => $calc['error']], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $amount = (int)$calc['deposit_amount'];
     if ($cust_name === '') {
         $cust_name = 'Khách đặt tiệc';
     }
@@ -107,7 +118,9 @@ $res = create_payment_code_request(
     $cust_phone,
     $cust_email,
     $target_rank,
-    $amount
+    $amount,
+    '',
+    $billing_cycle
 );
 disconnect_db();
 

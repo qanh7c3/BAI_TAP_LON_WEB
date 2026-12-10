@@ -138,6 +138,7 @@ ob_start();
                     </div>
                     <p><strong>Người nhận:</strong> <?= htmlspecialchars($searched_order['customer_name']) ?> - <?= htmlspecialchars($searched_order['customer_phone']) ?></p>
                     <p><strong>Địa chỉ:</strong> <?= htmlspecialchars($searched_order['customer_address']) ?></p>
+                    <p style="color:#0284c7;font-weight:600;"><i class="fa-solid fa-clock"></i> <?= htmlspecialchars(format_order_eta_text($searched_order)) ?></p>
                     <p><strong>Thanh toán:</strong> <?= htmlspecialchars(format_payment_method($searched_order['payment_method'])) ?> | <strong>Phí ship:</strong> <?= ((int)($searched_order['shipping_fee'] ?? 0) === 0) ? 'Miễn phí' : number_format((int)$searched_order['shipping_fee'], 0, ',', '.') . 'đ' ?> | <strong>Tổng:</strong> <?= number_format((int)$searched_order['total_amount'], 0, ',', '.') ?>đ</p>
                     <?php if (!empty($searched_order['items'])): ?>
                         <ul style="margin:6px 0 0 18px;font-size:14px;">
@@ -159,6 +160,13 @@ ob_start();
                     <p><strong>Dịch vụ:</strong> <?= htmlspecialchars($service_labels[$searched_catering['service_type']] ?? $searched_catering['service_type']) ?> (<?= (int)$searched_catering['meal_quantity'] ?> suất)</p>
                     <p><strong>Ngày phục vụ:</strong> <?= htmlspecialchars($searched_catering['serve_date']) ?> <?= htmlspecialchars($searched_catering['serve_time'] ?? '') ?> | <strong>Địa điểm:</strong> <?= htmlspecialchars($searched_catering['location']) ?></p>
                     <p><strong>Tổng dự kiến:</strong> <?= number_format((int)$searched_catering['estimated_total'], 0, ',', '.') ?>đ<?= (int)($searched_catering['discount_amount'] ?? 0) > 0 ? ' (đã giảm ' . number_format((int)$searched_catering['discount_amount'], 0, ',', '.') . 'đ hạng TV)' : '' ?> | <strong>Đã đặt cọc (30%):</strong> <span style="color:#16a34a;font-weight:700;"><?= number_format((int)$searched_catering['deposit_amount'], 0, ',', '.') ?>đ</span> (<?= htmlspecialchars(format_payment_method($searched_catering['payment_method'])) ?>)</p>
+                    <?php $sc_items = get_catering_selected_items($searched_catering); if (!empty($sc_items)): ?>
+                        <ul style="margin:6px 0 0 18px;font-size:13px;color:#475569;">
+                            <?php foreach ($sc_items as $sci): ?>
+                                <li><?= htmlspecialchars($sci['food_name']) ?> x <?= (int)$sci['quantity'] ?> (<?= number_format((int)$sci['price'] * (int)$sci['quantity'], 0, ',', '.') ?>đ)</li>
+                            <?php endforeach; ?>
+                        </ul>
+                    <?php endif; ?>
                 </div>
             <?php endif; ?>
         </section>
@@ -183,6 +191,7 @@ ob_start();
                             </div>
                             <p><strong>Khách nhận:</strong> <?= htmlspecialchars($po['customer_name']) ?> (<?= htmlspecialchars($po['customer_phone']) ?>)</p>
                             <p><strong>Địa chỉ:</strong> <?= htmlspecialchars($po['customer_address']) ?></p>
+                            <p style="color:#0284c7;font-size:13px;font-weight:600;"><i class="fa-solid fa-clock"></i> <?= htmlspecialchars(format_order_eta_text($po)) ?></p>
                             <p><strong>Thanh toán:</strong> <?= htmlspecialchars(format_payment_method($po['payment_method'])) ?> | <strong>Phí ship:</strong> <?= ((int)($po['shipping_fee'] ?? 0) === 0) ? 'Miễn phí' : number_format((int)$po['shipping_fee'], 0, ',', '.') . 'đ' ?> | <strong>Tổng:</strong> <?= number_format((int)$po['total_amount'], 0, ',', '.') ?>đ</p>
                             <?php if (!empty($po['items'])): ?>
                                 <ul style="margin:6px 0 0 18px;font-size:13px;color:#475569;">
@@ -218,6 +227,7 @@ ob_start();
                             </div>
                             <p><strong>Khách nhận:</strong> <?= htmlspecialchars($so['customer_name']) ?> (<?= htmlspecialchars($so['customer_phone']) ?>)</p>
                             <p><strong>Địa chỉ:</strong> <?= htmlspecialchars($so['customer_address']) ?></p>
+                            <p style="color:#0284c7;font-size:13px;font-weight:600;"><i class="fa-solid fa-clock"></i> <?= htmlspecialchars(format_order_eta_text($so)) ?></p>
                             <p><strong>Thanh toán:</strong> <?= htmlspecialchars(format_payment_method($so['payment_method'])) ?> | <strong>Phí ship:</strong> <?= ((int)($so['shipping_fee'] ?? 0) === 0) ? 'Miễn phí' : number_format((int)$so['shipping_fee'], 0, ',', '.') . 'đ' ?> | <strong>Tổng:</strong> <?= number_format((int)$so['total_amount'], 0, ',', '.') ?>đ</p>
                             <?php if (!empty($so['items'])): ?>
                                 <ul style="margin:6px 0 0 18px;font-size:13px;color:#475569;">
@@ -254,6 +264,13 @@ ob_start();
                             <p><strong>Ngày phục vụ:</strong> <?= htmlspecialchars($cat['serve_date']) ?> <?= htmlspecialchars($cat['serve_time'] ?? '') ?></p>
                             <p><strong>Địa điểm:</strong> <?= htmlspecialchars($cat['location']) ?></p>
                             <p><strong>Tổng dự kiến:</strong> <?= number_format((int)$cat['estimated_total'], 0, ',', '.') ?>đ<?= (int)($cat['discount_amount'] ?? 0) > 0 ? ' (giảm ' . number_format((int)$cat['discount_amount'], 0, ',', '.') . 'đ hạng TV)' : '' ?> | <strong>Đã đặt cọc (30%):</strong> <span style="color:#16a34a;font-weight:700;"><?= number_format((int)$cat['deposit_amount'], 0, ',', '.') ?>đ</span> (<?= htmlspecialchars(format_payment_method($cat['payment_method'])) ?>)</p>
+                            <?php $cat_items = get_catering_selected_items($cat); if (!empty($cat_items)): ?>
+                                <ul style="margin:6px 0 0 18px;font-size:13px;color:#475569;">
+                                    <?php foreach ($cat_items as $ci): ?>
+                                        <li><?= htmlspecialchars($ci['food_name']) ?> x <?= (int)$ci['quantity'] ?> (<?= number_format((int)$ci['price'] * (int)$ci['quantity'], 0, ',', '.') ?>đ)</li>
+                                    <?php endforeach; ?>
+                                </ul>
+                            <?php endif; ?>
                             <?php if (!empty($cat['note'])): ?>
                                 <p><small>Ghi chú: <?= htmlspecialchars($cat['note']) ?></small></p>
                             <?php endif; ?>

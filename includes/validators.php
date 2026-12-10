@@ -223,14 +223,87 @@ function get_rank_discount_rate($rank) {
     return $rates[$rank] ?? 0.0;
 }
 
-function get_membership_price($rank) {
-    $prices = [
+function normalize_billing_cycle($cycle) {
+    $c = strtolower(trim((string)$cycle));
+    return ($c === 'yearly' || $c === 'year' || $c === 'nam') ? 'yearly' : 'monthly';
+}
+
+function format_billing_cycle($cycle) {
+    return normalize_billing_cycle($cycle) === 'yearly' ? 'Theo năm' : 'Theo tháng';
+}
+
+function get_membership_price($rank, $billing_cycle = 'monthly') {
+    $cycle = normalize_billing_cycle($billing_cycle);
+    $monthly = [
         'Không hạng' => 0,
         'Bạc' => 49000,
         'Vàng' => 99000,
         'Kim Cương' => 199000
     ];
-    return $prices[$rank] ?? 0;
+    $yearly = [
+        'Không hạng' => 0,
+        'Bạc' => 490000,
+        'Vàng' => 990000,
+        'Kim Cương' => 1990000
+    ];
+    $table = ($cycle === 'yearly') ? $yearly : $monthly;
+    return $table[$rank] ?? 0;
+}
+
+function estimate_order_times($address, $total_qty = 1) {
+    $qty = max(1, (int)$total_qty);
+    $prep_minutes = min(30, 10 + max(0, $qty - 1) * 2);
+
+    $norm = trim((string)$address);
+    $norm = function_exists('mb_strtolower') ? mb_strtolower($norm, 'UTF-8') : strtolower($norm);
+
+    $center_keywords = [
+        'ngô quyền', 'ngo quyen', 'hồng bàng', 'hong bang', 'lê chân', 'le chan',
+        'lạch tray', 'lach tray', 'minh khai', 'cầu đất', 'cau dat', 'trần phú', 'tran phu',
+        'tô hiệu', 'to hieu', 'hoàng văn thụ', 'hoang van thu', 'điện biên phủ', 'dien bien phu',
+        'trần nguyên hãn', 'tran nguyen han', 'gia viên', 'gia vien', 'hàng kênh', 'hang kenh',
+        'lam sơn', 'lam son', 'trần bình trọng', 'tran binh trong'
+    ];
+    $outer_keywords = [
+        'hải an', 'hai an', 'kiến an', 'kien an', 'dương kinh', 'duong kinh',
+        'đồ sơn', 'do son', 'lê hồng phong', 'le hong phong', 'ngô gia tự', 'ngo gia tu',
+        'văn cao', 'van cao', 'đình vũ', 'dinh vu', 'phủ thượng đoạn', 'phu thuong doan'
+    ];
+    $suburban_keywords = [
+        'thủy nguyên', 'thuy nguyen', 'an dương', 'an duong', 'an lão', 'an lao',
+        'kiến thụy', 'kien thuy', 'tiên lãng', 'tien lang', 'vĩnh bảo', 'vinh bao',
+        'cát hải', 'cat hai', 'cát bà', 'cat ba'
+    ];
+
+    $delivery_minutes = 20;
+    foreach ($suburban_keywords as $kw) {
+        if (strpos($norm, $kw) !== false) {
+            $delivery_minutes = 40;
+            break;
+        }
+    }
+    if ($delivery_minutes === 20) {
+        foreach ($outer_keywords as $kw) {
+            if (strpos($norm, $kw) !== false) {
+                $delivery_minutes = 25;
+                break;
+            }
+        }
+    }
+    if ($delivery_minutes === 20) {
+        foreach ($center_keywords as $kw) {
+            if (strpos($norm, $kw) !== false) {
+                $delivery_minutes = 15;
+                break;
+            }
+        }
+    }
+
+    return [
+        'prep_minutes' => $prep_minutes,
+        'delivery_minutes' => $delivery_minutes,
+        'total_minutes' => $prep_minutes + $delivery_minutes
+    ];
 }
 
 function normalize_payment_method($raw) {
@@ -283,19 +356,161 @@ function get_allowed_order_statuses() {
     return ['Chờ xác nhận', 'Đang chuẩn bị', 'Đang giao', 'Hoàn thành', 'Đã hủy'];
 }
 
-function get_catering_service_prices() {
+function get_catering_tiers() {
     return [
-        'sinh-nhat' => 150000,
-        'su-kien' => 180000,
-        'van-phong' => 80000
+        'tier_5_15' => [
+            'label' => '5 - 15 người',
+            'min_guests' => 5,
+            'max_guests' => 15,
+            'default_guests' => 10,
+            'max_distinct_dishes' => 4,
+            'min_total_qty' => 5,
+            'max_total_qty' => 30
+        ],
+        'tier_10_50' => [
+            'label' => '10 - 50 người',
+            'min_guests' => 10,
+            'max_guests' => 50,
+            'default_guests' => 30,
+            'max_distinct_dishes' => 6,
+            'min_total_qty' => 10,
+            'max_total_qty' => 150
+        ],
+        'tier_25_100' => [
+            'label' => '25 - 100 người',
+            'min_guests' => 25,
+            'max_guests' => 100,
+            'default_guests' => 60,
+            'max_distinct_dishes' => 8,
+            'min_total_qty' => 25,
+            'max_total_qty' => 300
+        ],
+        'custom' => [
+            'label' => 'Tùy chỉnh (5 - 500 người)',
+            'min_guests' => 5,
+            'max_guests' => 500,
+            'default_guests' => 20,
+            'max_distinct_dishes' => 10,
+            'min_total_qty' => 5,
+            'max_total_qty' => 1500
+        ]
     ];
 }
 
 function get_catering_service_labels() {
     return [
+        'tier_5_15' => 'Tiệc nhóm nhỏ (5 - 15 người)',
+        'tier_10_50' => 'Tiệc vừa / Văn phòng (10 - 50 người)',
+        'tier_25_100' => 'Tiệc lớn / Hội nghị (25 - 100 người)',
+        'custom' => 'Tùy chỉnh số lượng (5 - 500 người)',
         'sinh-nhat' => 'Tiệc sinh nhật',
         'su-kien' => 'Sự kiện, hội nghị',
         'van-phong' => 'Suất ăn văn phòng'
+    ];
+}
+
+function calculate_catering_from_foods($tier_key, $custom_guests, $submitted_quantities, $available_foods, $member_rank = 'Không hạng') {
+    $tiers = get_catering_tiers();
+    $tier_key = trim((string)$tier_key);
+    if (!isset($tiers[$tier_key])) {
+        return ['valid' => false, 'error' => 'Vui lòng chọn quy mô số người tổ chức tiệc hợp lệ.'];
+    }
+    $tier = $tiers[$tier_key];
+    $guests = (int)$tier['default_guests'];
+    $min_qty = (int)$tier['min_total_qty'];
+    $max_qty = (int)$tier['max_total_qty'];
+    $max_dishes = (int)$tier['max_distinct_dishes'];
+
+    if ($tier_key === 'custom') {
+        if (!is_numeric($custom_guests) || (string)(int)$custom_guests !== trim((string)$custom_guests)) {
+            return ['valid' => false, 'error' => 'Số người tùy chỉnh phải là số nguyên từ 5 đến 500.'];
+        }
+        $guests = (int)$custom_guests;
+        if ($guests < 5 || $guests > 500) {
+            return ['valid' => false, 'error' => 'Số người tùy chỉnh phải nằm trong khoảng từ 5 đến 500 người.'];
+        }
+        $min_qty = $guests;
+        $max_qty = min(1500, $guests * 3);
+    }
+
+    $food_map = [];
+    foreach ((array)$available_foods as $f) {
+        if (($f['status'] ?? 'active') === 'active' && (int)($f['is_available'] ?? 1) === 1) {
+            $food_map[(int)$f['food_id']] = $f;
+        }
+    }
+
+    $selected_items = [];
+    $total_qty = 0;
+    $subtotal = 0;
+    foreach ((array)$submitted_quantities as $fid_raw => $qty_raw) {
+        $fid = (int)$fid_raw;
+        $qty = (int)$qty_raw;
+        if ($fid <= 0 || $qty <= 0) {
+            continue;
+        }
+        if (!isset($food_map[$fid])) {
+            return ['valid' => false, 'error' => 'Có món ăn bạn chọn hiện đã hết hoặc ngừng phục vụ.'];
+        }
+        if ($qty > $max_qty) {
+            return ['valid' => false, 'error' => "Số lượng mỗi món không được vượt quá $max_qty phần."];
+        }
+        $db_food = $food_map[$fid];
+        $unit_price = (int)$db_food['food_price'];
+        $line_total = $unit_price * $qty;
+        $selected_items[] = [
+            'food_id' => $fid,
+            'food_name' => (string)$db_food['food_name'],
+            'price' => $unit_price,
+            'quantity' => $qty
+        ];
+        $total_qty += $qty;
+        $subtotal += $line_total;
+    }
+
+    $distinct_count = count($selected_items);
+    if ($distinct_count === 0 || $total_qty === 0) {
+        return ['valid' => false, 'error' => 'Vui lòng chọn ít nhất 1 món ăn trong thực đơn cho bữa tiệc.'];
+    }
+    if ($distinct_count > $max_dishes) {
+        return ['valid' => false, 'error' => "Gói {$tier['label']} chỉ được chọn tối đa {$max_dishes} món khác nhau (hiện chọn {$distinct_count} món)."];
+    }
+    if ($total_qty < $min_qty || $total_qty > $max_qty) {
+        return ['valid' => false, 'error' => "Gói {$tier['label']} yêu cầu tổng số phần ăn từ {$min_qty} đến {$max_qty} phần (hiện chọn {$total_qty} phần)."];
+    }
+
+    $discount_rate = get_rank_discount_rate($member_rank);
+    $discount_amount = (int)round($subtotal * $discount_rate);
+    $estimated_total = max(0, $subtotal - $discount_amount);
+    $deposit_amount = ($estimated_total < 300000)
+        ? (int)round($estimated_total * 0.30)
+        : min($estimated_total, max(300000, (int)round($estimated_total * 0.30)));
+
+    return [
+        'valid' => true,
+        'error' => '',
+        'tier_key' => $tier_key,
+        'tier_label' => $tier_key === 'custom' ? "Tùy chỉnh ({$guests} người)" : $tier['label'],
+        'guests' => $guests,
+        'max_distinct_dishes' => $max_dishes,
+        'min_total_qty' => $min_qty,
+        'max_total_qty' => $max_qty,
+        'items' => $selected_items,
+        'distinct_count' => $distinct_count,
+        'total_qty' => $total_qty,
+        'subtotal' => $subtotal,
+        'discount_rate' => $discount_rate,
+        'discount_amount' => $discount_amount,
+        'estimated_total' => $estimated_total,
+        'deposit_amount' => $deposit_amount
+    ];
+}
+
+function get_catering_service_prices() {
+    return [
+        'sinh-nhat' => 150000,
+        'su-kien' => 180000,
+        'van-phong' => 80000
     ];
 }
 

@@ -100,6 +100,7 @@ ob_start();
                 <p><strong>Địa chỉ:</strong> <?= htmlspecialchars($found_order['customer_address']) ?></p>
                 <p><strong>Thanh toán:</strong> <?= htmlspecialchars(format_payment_method($found_order['payment_method'])) ?></p>
                 <p><strong>Trạng thái:</strong> <span class="badge <?= get_order_badge_class($found_order['order_status']) ?>"><?= htmlspecialchars($found_order['order_status']) ?></span></p>
+                <p><strong>Thời gian dự kiến:</strong> <span style="color:#0284c7;font-weight:600;"><?= htmlspecialchars(format_order_eta_text($found_order)) ?></span></p>
                 <p><strong>Phí giao hàng:</strong> <?= ((int)($found_order['shipping_fee'] ?? 0) === 0) ? 'Miễn phí' : number_format((int)$found_order['shipping_fee'], 0, ',', '.') . 'đ' ?> | <strong>Tổng tiền:</strong> <?= number_format($found_order['total_amount'], 0, ',', '.') ?>đ</p>
                 <?php if (!empty($order_items)): ?>
                     <ul>
@@ -124,6 +125,13 @@ ob_start();
                 <p><strong>Địa điểm:</strong> <?= htmlspecialchars($found_catering['location']) ?></p>
                 <p><strong>Trạng thái:</strong> <span class="badge <?= get_catering_badge_class($found_catering['catering_status']) ?>"><?= htmlspecialchars($found_catering['catering_status']) ?></span></p>
                 <p><strong>Tổng dự kiến:</strong> <?= number_format((int)$found_catering['estimated_total'], 0, ',', '.') ?>đ | <strong>Đã đặt cọc:</strong> <?= number_format((int)$found_catering['deposit_amount'], 0, ',', '.') ?>đ (<?= htmlspecialchars(format_payment_method($found_catering['payment_method'])) ?>)</p>
+                <?php $fc_items = get_catering_selected_items($found_catering); if (!empty($fc_items)): ?>
+                    <ul style="margin:6px 0 0 18px;font-size:14px;">
+                        <?php foreach ($fc_items as $fci): ?>
+                            <li><?= htmlspecialchars($fci['food_name']) ?> x <?= (int)$fci['quantity'] ?> (<?= number_format((int)$fci['price'] * (int)$fci['quantity'], 0, ',', '.') ?>đ)</li>
+                        <?php endforeach; ?>
+                    </ul>
+                <?php endif; ?>
             </div>
         <?php endif; ?>
     </div>

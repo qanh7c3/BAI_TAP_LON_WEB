@@ -15,22 +15,29 @@ $rank_levels = [
     'Kim Cương' => 3
 ];
 
-$rank_prices_text = [
-    'Bạc' => '49.000đ / tháng',
-    'Vàng' => '99.000đ / tháng',
-    'Kim Cương' => '199.000đ / tháng'
+$rank_monthly_prices = [
+    'Bạc' => 49000,
+    'Vàng' => 99000,
+    'Kim Cương' => 199000
+];
+$rank_yearly_prices = [
+    'Bạc' => 490000,
+    'Vàng' => 990000,
+    'Kim Cương' => 1990000
 ];
 
 $is_logged_in = is_logged_in();
 $current_user_id = $is_logged_in ? (int)$_SESSION['user']['user_id'] : 0;
 $current_rank = $is_logged_in ? ($_SESSION['user']['member_rank'] ?: 'Không hạng') : 'Không hạng';
+$current_cycle = $is_logged_in ? ($_SESSION['user']['member_billing_cycle'] ?? 'monthly') : 'monthly';
+$current_expires = $is_logged_in ? ($_SESSION['user']['member_expires_at'] ?? null) : null;
 $current_level = $rank_levels[$current_rank] ?? 0;
 
 $message = '';
 $error = '';
 $open_popup = false;
 $popup_rank = '';
-$popup_method = 'COD';
+$popup_cycle = 'monthly';
 $popup_verify_code = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -44,20 +51,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error = 'Tài khoản của bạn hiện đang ở mức Không hạng.';
         } elseif (cancel_member_rank($current_user_id)) {
             $current_rank = 'Không hạng';
+            $current_cycle = 'monthly';
+            $current_expires = null;
             $current_level = 0;
-            $message = 'Đã hủy hạng thành viên đang đăng ký. Tài khoản đã trở về mức Không hạng.';
+            $message = 'Đã hủy hạng thành viên đang đăng ký. Tài khoản đã trở về mức Không hạng (phí đã thanh toán không được hoàn lại).';
         } else {
             $error = 'Không thể hủy hạng vào lúc này.';
         }
     } elseif ($action === 'upgrade' || !empty($_POST['confirm_upgrade'])) {
         $target_rank = trim((string)($_POST['target_rank'] ?? ''));
-        $pay_method = normalize_payment_method($_POST['pay_method'] ?? 'COD');
+        $billing_cycle = normalize_billing_cycle($_POST['billing_cycle'] ?? 'monthly');
+        $pay_method = normalize_payment_method($_POST['pay_method'] ?? 'QR');
         $verify_code = trim((string)($_POST['payment_verify_code'] ?? ''));
         $popup_rank = $target_rank;
-        $popup_method = $pay_method;
+        $popup_cycle = $billing_cycle;
         $popup_verify_code = $verify_code;
 
-        if (!in_array($target_rank, ['Bạc', 'Vàng', 'Kim Cương'], true)) {
+        if ($pay_method !== 'QR') {
+            $error = 'Nâng cấp hạng thành viên chỉ hỗ trợ thanh toán Chuyển khoản QR.';
+            $open_popup = true;
+        } elseif (!in_array($target_rank, ['Bạc', 'Vàng', 'Kim Cương'], true)) {
             $error = 'Gói thành viên không hợp lệ.';
             $open_popup = true;
         } elseif (($rank_levels[$target_rank] ?? 0) <= $current_level) {
@@ -65,10 +78,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $pref_id = (int)($_SESSION['pending_payment_req']['upgrade_membership'] ?? 0);
             $verify_err = '';
+            $expected_price = get_membership_price($target_rank, $billing_cycle);
             $verified = validate_payment_code_only(
                 'upgrade_membership',
                 $verify_code,
-                get_membership_price($target_rank),
+                $expected_price,
                 $target_rank,
                 $pref_id,
                 $current_user_id,
@@ -77,13 +91,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!$verified) {
                 $error = $verify_err;
                 $open_popup = true;
-            } elseif (upgrade_member_rank($current_user_id, $target_rank)) {
+            } elseif (upgrade_member_rank($current_user_id, $target_rank, $billing_cycle)) {
                 $consume_err = '';
                 consume_payment_code_by_id((int)$verified['request_id'], null, null, $current_user_id, 'UPG-' . $current_user_id, $consume_err);
                 $current_rank = $target_rank;
+                $current_cycle = $billing_cycle;
+                $current_expires = $_SESSION['user']['member_expires_at'] ?? null;
                 $current_level = $rank_levels[$target_rank];
                 unset($_SESSION['pending_payment_req']['upgrade_membership']);
-                $message = 'Xác thực thành công! Tài khoản đã được nâng cấp lên Thành viên ' . $target_rank . ' (' . format_payment_method($popup_method) . ').';
+                $message = 'Xác thực thành công! Tài khoản đã được nâng cấp lên Thành viên ' . $target_rank . ' (' . format_billing_cycle($billing_cycle) . ' - Chuyển khoản QR).';
                 $popup_verify_code = '';
             } else {
                 $error = 'Có lỗi xảy ra khi cập nhật hạng, vui lòng thử lại.';
@@ -121,10 +137,16 @@ ob_start();
                 <p style="margin:0;font-size:15px;">
                     Hạng hiện tại của bạn: <strong style="color:#ee4d2d;font-size:17px;"><?= htmlspecialchars($current_rank) ?></strong>
                     — Ưu đãi giảm <strong><?= $rank_discounts[$current_rank] ?? '0%' ?></strong> trên mọi đơn hàng.
+                    <?php if ($current_rank !== 'Không hạng'): ?>
+                        <span style="color:#475569;font-size:13px;">(<?= htmlspecialchars(format_billing_cycle($current_cycle)) ?><?= $current_expires ? ' • HSD: ' . date('d/m/Y', strtotime($current_expires)) : '' ?>)</span>
+                    <?php endif; ?>
                 </p>
+                <?php if ($current_rank !== 'Không hạng'): ?>
+                    <p style="margin:4px 0 0;font-size:12px;color:#b45309;"><i class="fa-solid fa-circle-info"></i> Lưu ý nhẹ: Nếu bạn hủy hạng thành viên trước thời hạn, phí đã thanh toán sẽ không được hoàn lại.</p>
+                <?php endif; ?>
             </div>
             <?php if ($current_rank !== 'Không hạng'): ?>
-                <form method="post" action="thanhvien.php" style="margin:0;" onsubmit="return confirm('Bạn có chắc muốn hủy hạng <?= htmlspecialchars($current_rank) ?> và quay về Không hạng?');">
+                <form method="post" action="thanhvien.php" style="margin:0;" onsubmit="return confirm('Lưu ý: Hủy hạng thành viên <?= htmlspecialchars($current_rank) ?> sẽ KHÔNG được hoàn lại phí đã thanh toán. Bạn có chắc muốn tiếp tục?');">
                     <input type="hidden" name="action" value="cancel_rank">
                     <button type="submit" class="btn-cancel-rank"><i class="fa-solid fa-ban"></i> Hủy hạng đang đăng ký</button>
                 </form>
@@ -133,7 +155,14 @@ ob_start();
     <?php endif; ?>
 
     <section class="member-section">
-        <h2 style="text-align:center;margin-bottom:20px;">CÁC HẠNG THÀNH VIÊN</h2>
+        <h2 style="text-align:center;margin-bottom:10px;">CÁC HẠNG THÀNH VIÊN</h2>
+        <div style="text-align:center;margin-bottom:20px;">
+            <label for="display_cycle" style="font-weight:600;margin-right:8px;">Xem giá theo chu kỳ:</label>
+            <select id="display_cycle" onchange="switchMembershipCycle(this.value)" style="padding:7px 14px;border-radius:8px;border:1px solid #cbd5e1;font-weight:600;">
+                <option value="monthly">Theo tháng (1 tháng)</option>
+                <option value="yearly">Theo năm (12 tháng — tiết kiệm 2 tháng)</option>
+            </select>
+        </div>
         <div class="member-list">
             <article class="member-card silver <?= $current_rank === 'Bạc' ? 'current-rank' : '' ?>">
                 <div class="member-icon">🥈</div>
@@ -142,20 +171,20 @@ ob_start();
                     <p style="color:#ee4d2d; font-weight:bold; margin:4px 0;">★ Hạng hiện tại của bạn</p>
                 <?php endif; ?>
                 <p class="member-desc">Hạng thành viên cơ bản</p>
-                <p style="font-size:20px; font-weight:bold; color:#ee4d2d; margin:8px 0;"><?= $rank_prices_text['Bạc'] ?></p>
+                <p class="rank-price-label" data-monthly="49.000đ / tháng" data-yearly="490.000đ / năm" style="font-size:20px; font-weight:bold; color:#ee4d2d; margin:8px 0;">49.000đ / tháng</p>
                 <div class="member-benefits">
                     <p>✓ Giảm giá 5% cho đơn hàng</p>
                     <p>✓ Tích lũy điểm thưởng</p>
                     <p>✓ Nhận thông tin khuyến mãi</p>
                 </div>
                 <?php if (!$is_logged_in): ?>
-                    <button class="member-register" type="button" onclick="window.location.href='dangky.php?rank=Bạc'">Đăng ký gói Bạc</button>
+                    <button class="member-register" type="button" onclick="goRegisterRank('Bạc')">Đăng ký gói Bạc</button>
                 <?php elseif ($current_level == 1): ?>
                     <button class="member-register" type="button" disabled style="background:#16a34a; cursor:default;">Đang sử dụng</button>
                 <?php elseif ($current_level > 1): ?>
                     <button class="member-register" type="button" disabled style="background:#cbd5e1; color:#475569; cursor:not-allowed;">Đang dùng hạng cao hơn</button>
                 <?php else: ?>
-                    <button class="member-register" type="button" onclick="moBangNangCap('Bạc', 49000)">Nâng cấp lên Bạc</button>
+                    <button class="member-register" type="button" onclick="moBangNangCap('Bạc')">Nâng cấp lên Bạc</button>
                 <?php endif; ?>
             </article>
 
@@ -166,7 +195,7 @@ ob_start();
                     <p style="color:#ee4d2d; font-weight:bold; margin:4px 0;">★ Hạng hiện tại của bạn</p>
                 <?php endif; ?>
                 <p class="member-desc">Hạng thành viên cao cấp</p>
-                <p style="font-size:20px; font-weight:bold; color:#ee4d2d; margin:8px 0;"><?= $rank_prices_text['Vàng'] ?></p>
+                <p class="rank-price-label" data-monthly="99.000đ / tháng" data-yearly="990.000đ / năm" style="font-size:20px; font-weight:bold; color:#ee4d2d; margin:8px 0;">99.000đ / tháng</p>
                 <div class="member-benefits">
                     <p>✓ Giảm giá 10% cho đơn hàng</p>
                     <p>✓ Tích lũy điểm thưởng</p>
@@ -174,13 +203,13 @@ ob_start();
                     <p>✓ Ưu tiên nhận khuyến mãi</p>
                 </div>
                 <?php if (!$is_logged_in): ?>
-                    <button class="member-register" type="button" onclick="window.location.href='dangky.php?rank=Vàng'">Đăng ký gói Vàng</button>
+                    <button class="member-register" type="button" onclick="goRegisterRank('Vàng')">Đăng ký gói Vàng</button>
                 <?php elseif ($current_level == 2): ?>
                     <button class="member-register" type="button" disabled style="background:#16a34a; cursor:default;">Đang sử dụng</button>
                 <?php elseif ($current_level > 2): ?>
                     <button class="member-register" type="button" disabled style="background:#cbd5e1; color:#475569; cursor:not-allowed;">Đang dùng hạng cao hơn</button>
                 <?php else: ?>
-                    <button class="member-register" type="button" onclick="moBangNangCap('Vàng', 99000)">Nâng cấp lên Vàng</button>
+                    <button class="member-register" type="button" onclick="moBangNangCap('Vàng')">Nâng cấp lên Vàng</button>
                 <?php endif; ?>
             </article>
 
@@ -191,7 +220,7 @@ ob_start();
                     <p style="color:#ee4d2d; font-weight:bold; margin:4px 0;">★ Hạng hiện tại của bạn</p>
                 <?php endif; ?>
                 <p class="member-desc">Hạng thành viên đặc biệt</p>
-                <p style="font-size:20px; font-weight:bold; color:#ee4d2d; margin:8px 0;"><?= $rank_prices_text['Kim Cương'] ?></p>
+                <p class="rank-price-label" data-monthly="199.000đ / tháng" data-yearly="1.990.000đ / năm" style="font-size:20px; font-weight:bold; color:#ee4d2d; margin:8px 0;">199.000đ / tháng</p>
                 <div class="member-benefits">
                     <p>✓ Giảm giá 15% cho đơn hàng</p>
                     <p>✓ Tích lũy điểm thưởng</p>
@@ -200,11 +229,11 @@ ob_start();
                     <p>✓ Nhận ưu đãi độc quyền</p>
                 </div>
                 <?php if (!$is_logged_in): ?>
-                    <button class="member-register" type="button" onclick="window.location.href='dangky.php?rank=Kim Cương'">Đăng ký gói Kim Cương</button>
+                    <button class="member-register" type="button" onclick="goRegisterRank('Kim Cương')">Đăng ký gói Kim Cương</button>
                 <?php elseif ($current_level == 3): ?>
                     <button class="member-register" type="button" disabled style="background:#16a34a; cursor:default;">Đang sử dụng</button>
                 <?php else: ?>
-                    <button class="member-register" type="button" onclick="moBangNangCap('Kim Cương', 199000)">Nâng cấp lên Kim Cương</button>
+                    <button class="member-register" type="button" onclick="moBangNangCap('Kim Cương')">Nâng cấp lên Kim Cương</button>
                 <?php endif; ?>
             </article>
         </div>
@@ -223,23 +252,25 @@ ob_start();
         <form method="post" action="thanhvien.php" class="popup-content">
             <input type="hidden" name="action" value="upgrade">
             <input type="hidden" id="target_rank" name="target_rank" value="<?= htmlspecialchars($popup_rank) ?>">
+            <input type="hidden" name="pay_method" value="QR">
 
             <div class="order-summary">
                 <p style="margin:0;"><strong>Gói nâng cấp:</strong> Thành viên <span id="ten-goi"><?= htmlspecialchars($popup_rank) ?></span></p>
-                <p style="margin:6px 0 0;"><strong>Giá gói:</strong> <span id="gia-goi" style="color:#ee4d2d; font-weight:bold;"><?= $popup_rank ? number_format(get_membership_price($popup_rank), 0, ',', '.') . 'đ' : '' ?></span></p>
+                <p style="margin:6px 0 0;"><strong>Giá gói:</strong> <span id="gia-goi" style="color:#ee4d2d; font-weight:bold;"><?= $popup_rank ? number_format(get_membership_price($popup_rank, $popup_cycle), 0, ',', '.') . 'đ' . ($popup_cycle === 'yearly' ? ' / năm' : ' / tháng') : '' ?></span></p>
             </div>
 
             <div class="form-group">
-                <label for="upgrade_pay_method">Hình thức đóng tiền:</label>
-                <select id="upgrade_pay_method" name="pay_method" style="width:100%;" onchange="toggleUpgradeQR()">
-                    <option value="COD" <?= $popup_method === 'COD' ? 'selected' : '' ?>>Đóng tiền mặt trực tiếp tại quầy</option>
-                    <option value="QR" <?= $popup_method === 'QR' ? 'selected' : '' ?>>Chuyển khoản QR (VietQR Doof Food)</option>
+                <label for="upgrade_billing_cycle">Chu kỳ đăng ký:</label>
+                <select id="upgrade_billing_cycle" name="billing_cycle" style="width:100%;" onchange="updateUpgradePrice()">
+                    <option value="monthly" <?= $popup_cycle === 'monthly' ? 'selected' : '' ?>>Theo tháng (1 tháng)</option>
+                    <option value="yearly" <?= $popup_cycle === 'yearly' ? 'selected' : '' ?>>Theo năm (12 tháng — tiết kiệm 2 tháng)</option>
                 </select>
             </div>
 
-            <div id="qr-member-box" class="payment-qr-box" style="display:<?= $popup_method === 'QR' ? 'block' : 'none' ?>;">
-                <p style="margin:0;font-weight:600;">Quét mã QR để thanh toán đúng số tiền:</p>
+            <div id="qr-member-box" class="payment-qr-box" style="display:block;">
+                <p style="margin:0;font-weight:600;">Thanh toán Chuyển khoản QR (duy nhất):</p>
                 <img src="anh html/images/qr-thanhtoan.jpg" alt="Mã QR thanh toán">
+                <p style="margin:6px 0 0;font-size:12px;color:#b45309;">Lưu ý: Nếu hủy hạng sau khi đã kích hoạt, phí đã thanh toán sẽ không được hoàn lại.</p>
             </div>
 
             <div class="payment-verify-card">
@@ -266,22 +297,41 @@ ob_start();
 </div>
 
 <script>
-function moBangNangCap(rank, price) {
+var rankPrices = {
+    monthly: { 'Bạc': 49000, 'Vàng': 99000, 'Kim Cương': 199000 },
+    yearly:  { 'Bạc': 490000, 'Vàng': 990000, 'Kim Cương': 1990000 }
+};
+
+function switchMembershipCycle(cycle) {
+    document.querySelectorAll('.rank-price-label').forEach(function(el) {
+        el.innerText = el.getAttribute(cycle === 'yearly' ? 'data-yearly' : 'data-monthly');
+    });
+}
+
+function goRegisterRank(rank) {
+    var cycle = document.getElementById('display_cycle').value || 'monthly';
+    window.location.href = 'dangky.php?rank=' + encodeURIComponent(rank) + '&cycle=' + encodeURIComponent(cycle);
+}
+
+function updateUpgradePrice() {
+    var rank = document.getElementById('target_rank').value;
+    var cycle = document.getElementById('upgrade_billing_cycle').value || 'monthly';
+    var price = (rankPrices[cycle] && rankPrices[cycle][rank]) ? rankPrices[cycle][rank] : 0;
+    var suffix = (cycle === 'yearly') ? ' / năm' : ' / tháng';
+    document.getElementById('gia-goi').innerText = Number(price).toLocaleString('vi-VN') + 'đ' + suffix;
+}
+
+function moBangNangCap(rank) {
+    var cycle = document.getElementById('display_cycle').value || 'monthly';
     document.getElementById('target_rank').value = rank;
     document.getElementById('ten-goi').innerText = rank;
-    document.getElementById('gia-goi').innerText = Number(price).toLocaleString('vi-VN') + 'đ / tháng';
-    document.getElementById('upgrade_pay_method').value = 'COD';
+    document.getElementById('upgrade_billing_cycle').value = cycle;
     document.getElementById('upg_verify_code').value = '';
     var st = document.getElementById('upg-code-status');
     st.className = 'code-status-msg';
     st.innerText = '';
-    toggleUpgradeQR();
+    updateUpgradePrice();
     document.getElementById('popup-nangcap').classList.add('active');
-}
-
-function toggleUpgradeQR() {
-    var m = document.getElementById('upgrade_pay_method').value;
-    document.getElementById('qr-member-box').style.display = (m === 'QR') ? 'block' : 'none';
 }
 
 function startSendCodeCooldown(btn, seconds, defaultHtml) {
@@ -312,7 +362,8 @@ function requestUpgradeCode(btn) {
     var fd = new FormData();
     fd.append('request_type', 'upgrade_membership');
     fd.append('target_rank', document.getElementById('target_rank').value);
-    fd.append('payment_method', document.getElementById('upgrade_pay_method').value);
+    fd.append('billing_cycle', document.getElementById('upgrade_billing_cycle').value || 'monthly');
+    fd.append('payment_method', 'QR');
 
     fetch('api-payment-code.php', { method: 'POST', body: fd })
         .then(function(r) { return r.json(); })

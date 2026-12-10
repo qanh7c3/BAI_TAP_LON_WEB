@@ -9,6 +9,8 @@ CREATE TABLE IF NOT EXISTS users (
     phone VARCHAR(20) DEFAULT '',
     email VARCHAR(120) DEFAULT '',
     member_rank VARCHAR(30) DEFAULT 'Không hạng',
+    member_billing_cycle VARCHAR(20) NOT NULL DEFAULT 'monthly',
+    member_expires_at DATETIME NULL,
     role VARCHAR(20) DEFAULT 'user',
     status VARCHAR(20) DEFAULT 'active'
 );
@@ -40,6 +42,8 @@ CREATE TABLE IF NOT EXISTS tb_orders (
     voucher_code VARCHAR(30) DEFAULT '',
     discount_amount INT DEFAULT 0,
     shipping_fee INT NOT NULL DEFAULT 0,
+    prep_minutes INT NOT NULL DEFAULT 15,
+    delivery_minutes INT NOT NULL DEFAULT 20,
     total_amount INT DEFAULT 0,
     order_status VARCHAR(50) DEFAULT 'Chờ xác nhận',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -72,6 +76,7 @@ CREATE TABLE IF NOT EXISTS tb_catering (
     serve_date DATE NOT NULL,
     serve_time VARCHAR(20) NOT NULL DEFAULT '11:00',
     location VARCHAR(255) DEFAULT '',
+    selected_items_json TEXT NULL,
     note TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
@@ -101,6 +106,7 @@ CREATE TABLE IF NOT EXISTS tb_qr_requests (
     customer_phone VARCHAR(20) DEFAULT '',
     customer_email VARCHAR(120) DEFAULT '',
     target_rank VARCHAR(30) DEFAULT '',
+    billing_cycle VARCHAR(20) NOT NULL DEFAULT 'monthly',
     amount INT NOT NULL DEFAULT 0,
     attempt_count INT NOT NULL DEFAULT 0,
     status VARCHAR(20) NOT NULL DEFAULT 'pending',
@@ -133,6 +139,20 @@ CREATE TABLE IF NOT EXISTS tb_email_logs (
     send_status VARCHAR(30) NOT NULL DEFAULT 'logged',
     error_message VARCHAR(255) DEFAULT '',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS tb_user_otp (
+    otp_id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    purpose VARCHAR(40) NOT NULL,
+    target_email VARCHAR(150) NOT NULL,
+    otp_code VARCHAR(6) NOT NULL,
+    attempt_count INT NOT NULL DEFAULT 0,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    expires_at DATETIME NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    used_at DATETIME DEFAULT NULL,
+    INDEX idx_user_otp_lookup (user_id, purpose, status)
 );
 
 INSERT INTO users (username, password, fullname, phone, email, member_rank, role, status) VALUES

@@ -22,7 +22,7 @@ function refresh_session_user() {
     global $conn;
     connect_db();
     $uid = (int)$_SESSION['user']['user_id'];
-    $stmt = mysqli_prepare($conn, 'SELECT user_id, username, fullname, phone, email, member_rank, role, status FROM users WHERE user_id = ? LIMIT 1');
+    $stmt = mysqli_prepare($conn, 'SELECT user_id, username, fullname, phone, email, member_rank, member_billing_cycle, member_expires_at, role, status FROM users WHERE user_id = ? LIMIT 1');
     if (!$stmt) {
         return $_SESSION['user'];
     }
@@ -43,6 +43,8 @@ function refresh_session_user() {
         'phone' => $row['phone'] ?? '',
         'email' => $row['email'] ?? '',
         'member_rank' => $row['member_rank'] ?: 'Không hạng',
+        'member_billing_cycle' => $row['member_billing_cycle'] ?: 'monthly',
+        'member_expires_at' => $row['member_expires_at'] ?? null,
         'role' => $row['role'] ?: 'user',
         'status' => $row['status'] ?: 'active'
     ];
@@ -71,7 +73,7 @@ function login($username, $password, &$error_msg = '') {
     global $conn;
     connect_db();
     $norm_u = normalize_username($username);
-    $stmt = mysqli_prepare($conn, 'SELECT user_id, username, password, fullname, phone, email, member_rank, role, status FROM users WHERE username = ? LIMIT 1');
+    $stmt = mysqli_prepare($conn, 'SELECT user_id, username, password, fullname, phone, email, member_rank, member_billing_cycle, member_expires_at, role, status FROM users WHERE username = ? LIMIT 1');
     if (!$stmt) {
         $error_msg = 'Lỗi kết nối hệ thống.';
         return false;
@@ -97,6 +99,8 @@ function login($username, $password, &$error_msg = '') {
             'phone' => $row['phone'] ?? '',
             'email' => $row['email'] ?? '',
             'member_rank' => $row['member_rank'] ?: 'Không hạng',
+            'member_billing_cycle' => $row['member_billing_cycle'] ?: 'monthly',
+            'member_expires_at' => $row['member_expires_at'] ?? null,
             'role' => $row['role'] ?: 'user',
             'status' => $row['status'] ?: 'active'
         ];
@@ -106,7 +110,7 @@ function login($username, $password, &$error_msg = '') {
     return false;
 }
 
-function register_user($username, $password, $fullname, $phone, $email = '', $member_rank = 'Không hạng') {
+function register_user($username, $password, $fullname, $phone, $email = '', $member_rank = 'Không hạng', $billing_cycle = 'monthly') {
     global $conn;
     connect_db();
 
@@ -127,15 +131,24 @@ function register_user($username, $password, $fullname, $phone, $email = '', $me
     if (!in_array($member_rank, get_allowed_ranks(), true)) {
         $member_rank = 'Không hạng';
     }
+    $cycle = normalize_billing_cycle($billing_cycle);
+    $expires_at = null;
+    if ($member_rank !== 'Không hạng') {
+        $expires_at = ($cycle === 'yearly')
+            ? date('Y-m-d H:i:s', strtotime('+1 year'))
+            : date('Y-m-d H:i:s', strtotime('+1 month'));
+    } else {
+        $cycle = 'monthly';
+    }
     $hashed_password = password_hash($password, PASSWORD_DEFAULT);
     $role = 'user';
     $status = 'active';
 
-    $stmt = mysqli_prepare($conn, 'INSERT INTO users (username, password, fullname, phone, email, member_rank, role, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+    $stmt = mysqli_prepare($conn, 'INSERT INTO users (username, password, fullname, phone, email, member_rank, member_billing_cycle, member_expires_at, role, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
     if (!$stmt) {
         return false;
     }
-    mysqli_stmt_bind_param($stmt, 'ssssssss', $norm_u, $hashed_password, $fullname, $phone, $email, $member_rank, $role, $status);
+    mysqli_stmt_bind_param($stmt, 'ssssssssss', $norm_u, $hashed_password, $fullname, $phone, $email, $member_rank, $cycle, $expires_at, $role, $status);
     $ok = mysqli_stmt_execute($stmt);
     $new_id = $ok ? (int)mysqli_insert_id($conn) : 0;
     mysqli_stmt_close($stmt);
@@ -176,35 +189,46 @@ function user_find_duplicate($username, $phone, $email, $exclude_user_id = 0) {
     return $err;
 }
 
-function upgrade_member_rank($user_id, $new_rank) {
+function upgrade_member_rank($user_id, $new_rank, $billing_cycle = 'monthly') {
     global $conn;
     connect_db();
     if (!in_array($new_rank, get_allowed_ranks(), true)) {
         return false;
     }
     $uid = (int)$user_id;
-    $stmt = mysqli_prepare($conn, 'UPDATE users SET member_rank = ? WHERE user_id = ?');
+    $cycle = normalize_billing_cycle($billing_cycle);
+    $expires_at = null;
+    if ($new_rank !== 'Không hạng') {
+        $expires_at = ($cycle === 'yearly')
+            ? date('Y-m-d H:i:s', strtotime('+1 year'))
+            : date('Y-m-d H:i:s', strtotime('+1 month'));
+    } else {
+        $cycle = 'monthly';
+    }
+    $stmt = mysqli_prepare($conn, 'UPDATE users SET member_rank = ?, member_billing_cycle = ?, member_expires_at = ? WHERE user_id = ?');
     if (!$stmt) {
         return false;
     }
-    mysqli_stmt_bind_param($stmt, 'si', $new_rank, $uid);
+    mysqli_stmt_bind_param($stmt, 'sssi', $new_rank, $cycle, $expires_at, $uid);
     $ok = mysqli_stmt_execute($stmt);
     mysqli_stmt_close($stmt);
     if ($ok && isset($_SESSION['user']) && (int)$_SESSION['user']['user_id'] === $uid) {
         $_SESSION['user']['member_rank'] = $new_rank;
+        $_SESSION['user']['member_billing_cycle'] = $cycle;
+        $_SESSION['user']['member_expires_at'] = $expires_at;
     }
     return $ok;
 }
 
 function cancel_member_rank($user_id) {
-    return upgrade_member_rank($user_id, 'Không hạng');
+    return upgrade_member_rank($user_id, 'Không hạng', 'monthly');
 }
 
 function get_user_by_id($user_id) {
     global $conn;
     connect_db();
     $uid = (int)$user_id;
-    $stmt = mysqli_prepare($conn, 'SELECT user_id, username, fullname, phone, email, member_rank, role, status FROM users WHERE user_id = ? LIMIT 1');
+    $stmt = mysqli_prepare($conn, 'SELECT user_id, username, fullname, phone, email, member_rank, member_billing_cycle, member_expires_at, role, status FROM users WHERE user_id = ? LIMIT 1');
     if (!$stmt) {
         return null;
     }
@@ -557,4 +581,242 @@ function reject_password_request($token, $admin_note = '', &$err = '') {
         );
     }
     return $req;
+}
+
+function mask_email_address($email) {
+    $email = trim((string)$email);
+    $parts = explode('@', $email, 2);
+    if (count($parts) !== 2) {
+        return $email;
+    }
+    $local = $parts[0];
+    $domain = $parts[1];
+    $len = strlen($local);
+    if ($len <= 2) {
+        return substr($local, 0, 1) . '*@' . $domain;
+    }
+    return substr($local, 0, 2) . str_repeat('*', max(2, $len - 3)) . substr($local, -1) . '@' . $domain;
+}
+
+function create_user_otp($user_id, $purpose, &$err = '') {
+    global $conn;
+    connect_db();
+    $uid = (int)$user_id;
+    $allowed_purposes = ['change_password', 'change_email', 'change_phone', 'forgot_password'];
+    if (!in_array($purpose, $allowed_purposes, true)) {
+        $err = 'Mục đích xác thực OTP không hợp lệ.';
+        return false;
+    }
+    $user = get_user_by_id($uid);
+    if (!$user || in_array(($user['status'] ?? 'active'), ['locked', 'inactive'], true)) {
+        $err = 'Tài khoản không tồn tại hoặc đang bị khóa.';
+        return false;
+    }
+    $target_email = normalize_gmail($user['email'] ?? '');
+    if ($target_email === '' || !filter_var($target_email, FILTER_VALIDATE_EMAIL)) {
+        $err = 'Tài khoản chưa đăng ký Gmail hợp lệ nên không thể gửi mã OTP.';
+        return false;
+    }
+
+    $inv = mysqli_prepare($conn, "UPDATE tb_user_otp SET status = 'superseded' WHERE user_id = ? AND purpose = ? AND status = 'pending'");
+    if ($inv) {
+        mysqli_stmt_bind_param($inv, 'is', $uid, $purpose);
+        mysqli_stmt_execute($inv);
+        mysqli_stmt_close($inv);
+    }
+
+    $otp_code = str_pad((string)random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+    $ins = mysqli_prepare($conn, "INSERT INTO tb_user_otp (user_id, purpose, target_email, otp_code, status, expires_at) VALUES (?, ?, ?, ?, 'pending', DATE_ADD(NOW(), INTERVAL 15 MINUTE))");
+    if (!$ins) {
+        $err = 'Không thể khởi tạo mã OTP.';
+        return false;
+    }
+    mysqli_stmt_bind_param($ins, 'isss', $uid, $purpose, $target_email, $otp_code);
+    $ok = mysqli_stmt_execute($ins);
+    $otp_id = $ok ? (int)mysqli_insert_id($conn) : 0;
+    mysqli_stmt_close($ins);
+    if (!$ok) {
+        $err = 'Lỗi hệ thống khi tạo mã OTP.';
+        return false;
+    }
+
+    $purpose_labels = [
+        'change_password' => 'Đổi mật khẩu tài khoản',
+        'change_email' => 'Thay đổi địa chỉ Gmail',
+        'change_phone' => 'Thay đổi số điện thoại',
+        'forgot_password' => 'Khôi phục / Quên mật khẩu'
+    ];
+    $p_label = $purpose_labels[$purpose] ?? 'Xác thực tài khoản';
+    $subject = "[Doof Food] Mã xác nhận $p_label: $otp_code";
+    $body = '<h3>Xác thực bảo mật tài khoản Doof Food</h3>'
+        . '<p>Xin chào <strong>' . htmlspecialchars($user['fullname'] ?: $user['username']) . '</strong>,</p>'
+        . '<p>Mã xác nhận 6 chữ số cho yêu cầu <strong>' . htmlspecialchars($p_label) . '</strong> của bạn là:</p>'
+        . '<div style="font-size:28px;font-weight:700;letter-spacing:6px;background:#fff1ee;color:#ee4d2d;border:2px dashed #ee4d2d;display:inline-block;padding:12px 22px;border-radius:8px;">' . htmlspecialchars($otp_code) . '</div>'
+        . '<p>Mã có hiệu lực trong <strong>15 phút</strong> và chỉ dùng 1 lần. Nếu bạn không thực hiện yêu cầu này, hãy bỏ qua email và đổi mật khẩu ngay.</p>';
+
+    $mail_res = send_user_email($target_email, $subject, $body);
+    return [
+        'ok' => true,
+        'otp_id' => $otp_id,
+        'target_email' => $target_email,
+        'masked_email' => mask_email_address($target_email),
+        'mail' => $mail_res
+    ];
+}
+
+function verify_and_consume_user_otp($user_id, $purpose, $code, &$err = '') {
+    global $conn;
+    connect_db();
+    $code_check = validate_payment_code($code);
+    if (!$code_check['valid']) {
+        $err = 'Mã xác nhận phải gồm đúng 6 chữ số được gửi về Gmail đã đăng ký.';
+        return false;
+    }
+    $clean_code = $code_check['value'];
+    $uid = (int)$user_id;
+
+    mysqli_begin_transaction($conn);
+    try {
+        $stmt = mysqli_prepare($conn, "SELECT * FROM tb_user_otp WHERE user_id = ? AND purpose = ? AND status = 'pending' ORDER BY otp_id DESC LIMIT 1 FOR UPDATE");
+        mysqli_stmt_bind_param($stmt, 'is', $uid, $purpose);
+        mysqli_stmt_execute($stmt);
+        $res = mysqli_stmt_get_result($stmt);
+        $row = $res ? mysqli_fetch_assoc($res) : null;
+        mysqli_stmt_close($stmt);
+
+        if (!$row) {
+            throw new Exception('Chưa có mã xác nhận hợp lệ hoặc mã đã được sử dụng. Vui lòng bấm gửi mã mới về Gmail.');
+        }
+        if (!empty($row['expires_at']) && strtotime($row['expires_at']) < time()) {
+            $u1 = mysqli_prepare($conn, "UPDATE tb_user_otp SET status = 'expired' WHERE otp_id = ?");
+            mysqli_stmt_bind_param($u1, 'i', $row['otp_id']);
+            mysqli_stmt_execute($u1);
+            mysqli_stmt_close($u1);
+            mysqli_commit($conn);
+            $err = 'Mã xác nhận đã hết hạn (quá 15 phút). Vui lòng bấm gửi mã mới.';
+            return false;
+        }
+        $attempts = (int)($row['attempt_count'] ?? 0);
+        if ($attempts >= 5) {
+            $u2 = mysqli_prepare($conn, "UPDATE tb_user_otp SET status = 'locked' WHERE otp_id = ?");
+            mysqli_stmt_bind_param($u2, 'i', $row['otp_id']);
+            mysqli_stmt_execute($u2);
+            mysqli_stmt_close($u2);
+            mysqli_commit($conn);
+            $err = 'Bạn đã nhập sai mã OTP quá 5 lần. Vui lòng gửi lại mã mới.';
+            return false;
+        }
+        if ($row['otp_code'] !== $clean_code) {
+            $new_att = $attempts + 1;
+            $new_st = ($new_att >= 5) ? 'locked' : 'pending';
+            $u3 = mysqli_prepare($conn, 'UPDATE tb_user_otp SET attempt_count = ?, status = ? WHERE otp_id = ?');
+            mysqli_stmt_bind_param($u3, 'isi', $new_att, $new_st, $row['otp_id']);
+            mysqli_stmt_execute($u3);
+            mysqli_stmt_close($u3);
+            mysqli_commit($conn);
+            $left = max(0, 5 - $new_att);
+            $err = ($new_st === 'locked')
+                ? 'Mã xác nhận không đúng (sai 5/5 lần). Vui lòng gửi lại mã mới.'
+                : 'Mã xác nhận không đúng (còn ' . $left . ' lần thử).';
+            return false;
+        }
+
+        $u4 = mysqli_prepare($conn, "UPDATE tb_user_otp SET status = 'used', used_at = NOW() WHERE otp_id = ? AND status = 'pending'");
+        mysqli_stmt_bind_param($u4, 'i', $row['otp_id']);
+        mysqli_stmt_execute($u4);
+        $aff = mysqli_stmt_affected_rows($u4);
+        mysqli_stmt_close($u4);
+        if ($aff <= 0) {
+            throw new Exception('Mã OTP đã được sử dụng trước đó.');
+        }
+        mysqli_commit($conn);
+        return $row;
+    } catch (Exception $e) {
+        mysqli_rollback($conn);
+        $err = $e->getMessage();
+        return false;
+    }
+}
+
+function change_user_password_direct($user_id, $new_password_plain) {
+    return admin_reset_user_password($user_id, $new_password_plain);
+}
+
+function update_user_fullname_direct($user_id, $fullname, &$err = '') {
+    global $conn;
+    connect_db();
+    $n_check = validate_fullname($fullname);
+    if (!$n_check['valid']) {
+        $err = $n_check['error'];
+        return false;
+    }
+    $uid = (int)$user_id;
+    $stmt = mysqli_prepare($conn, 'UPDATE users SET fullname = ? WHERE user_id = ?');
+    if (!$stmt) {
+        $err = 'Không thể cập nhật họ tên.';
+        return false;
+    }
+    mysqli_stmt_bind_param($stmt, 'si', $n_check['value'], $uid);
+    $ok = mysqli_stmt_execute($stmt);
+    mysqli_stmt_close($stmt);
+    if ($ok && isset($_SESSION['user']) && (int)$_SESSION['user']['user_id'] === $uid) {
+        refresh_session_user();
+    }
+    return $ok;
+}
+
+function update_user_email_direct($user_id, $new_email, &$err = '') {
+    global $conn;
+    connect_db();
+    $e_check = validate_gmail($new_email, true);
+    if (!$e_check['valid']) {
+        $err = $e_check['error'];
+        return false;
+    }
+    $uid = (int)$user_id;
+    $dup = user_find_duplicate('', '', $e_check['value'], $uid);
+    if ($dup !== '') {
+        $err = $dup;
+        return false;
+    }
+    $stmt = mysqli_prepare($conn, 'UPDATE users SET email = ? WHERE user_id = ?');
+    if (!$stmt) {
+        $err = 'Không thể cập nhật Gmail.';
+        return false;
+    }
+    mysqli_stmt_bind_param($stmt, 'si', $e_check['value'], $uid);
+    $ok = mysqli_stmt_execute($stmt);
+    mysqli_stmt_close($stmt);
+    if ($ok && isset($_SESSION['user']) && (int)$_SESSION['user']['user_id'] === $uid) {
+        refresh_session_user();
+    }
+    return $ok;
+}
+
+function update_user_phone_direct($user_id, $new_phone, &$err = '') {
+    global $conn;
+    connect_db();
+    $p_check = validate_vn_phone($new_phone, true);
+    if (!$p_check['valid']) {
+        $err = $p_check['error'];
+        return false;
+    }
+    $uid = (int)$user_id;
+    $dup = user_find_duplicate('', $p_check['value'], '', $uid);
+    if ($dup !== '') {
+        $err = $dup;
+        return false;
+    }
+    $stmt = mysqli_prepare($conn, 'UPDATE users SET phone = ? WHERE user_id = ?');
+    if (!$stmt) {
+        $err = 'Không thể cập nhật số điện thoại.';
+        return false;
+    }
+    mysqli_stmt_bind_param($stmt, 'si', $p_check['value'], $uid);
+    $ok = mysqli_stmt_execute($stmt);
+    mysqli_stmt_close($stmt);
+    if ($ok && isset($_SESSION['user']) && (int)$_SESSION['user']['user_id'] === $uid) {
+        refresh_session_user();
+    }
+    return $ok;
 }

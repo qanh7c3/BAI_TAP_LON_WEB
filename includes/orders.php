@@ -32,6 +32,27 @@ function get_next_order_statuses($current_status) {
     return $transitions[$current] ?? get_allowed_order_statuses();
 }
 
+function format_order_eta_text($order) {
+    $prep = max(5, (int)($order['prep_minutes'] ?? 15));
+    $deliv = max(5, (int)($order['delivery_minutes'] ?? 20));
+    $total = $prep + $deliv;
+    $status = (string)($order['order_status'] ?? '');
+    $base = "Chuẩn bị: {$prep} phút • Giao hàng: {$deliv} phút • Dự kiến {$total} phút đến";
+    if ($status === 'Đang giao') {
+        return "Chuẩn bị xong ({$prep}p) • Đang giao: còn khoảng {$deliv} phút nữa đến";
+    }
+    if ($status === 'Đang chuẩn bị') {
+        return "Đang nấu ({$prep}p) + Giao ({$deliv}p) • Còn khoảng {$total} phút đến";
+    }
+    if ($status === 'Hoàn thành') {
+        return "Đã giao thành công (chuẩn bị {$prep}p + giao {$deliv}p)";
+    }
+    if ($status === 'Đã hủy') {
+        return "Đơn đã hủy";
+    }
+    return $base;
+}
+
 function create_order($user_id, $customer_name, $customer_phone, $customer_address, $order_note, $payment_method, $voucher_code, $discount_amount, $total_amount, $cart_items, $initial_status = 'Chờ xác nhận', &$out_order_id = null, $shipping_fee = 0) {
     global $conn;
     connect_db();
@@ -50,6 +71,14 @@ function create_order($user_id, $customer_name, $customer_phone, $customer_addre
             throw new Exception('Giỏ hàng đang trống.');
         }
 
+        $total_qty = 0;
+        foreach ($cart_items as $ci) {
+            $total_qty += max(1, (int)($ci['quantity'] ?? 1));
+        }
+        $times = estimate_order_times($customer_address, $total_qty);
+        $prep_int = (int)$times['prep_minutes'];
+        $deliv_int = (int)$times['delivery_minutes'];
+
         $order_code = 'DF' . random_int(100000, 999999);
         for ($retry = 0; $retry < 5; $retry++) {
             $chk_stmt = mysqli_prepare($conn, 'SELECT order_id FROM tb_orders WHERE order_code = ? LIMIT 1');
@@ -65,12 +94,12 @@ function create_order($user_id, $customer_name, $customer_phone, $customer_addre
         }
 
         if ($user_id === null) {
-            $stmt = mysqli_prepare($conn, 'INSERT INTO tb_orders (order_code, user_id, customer_name, customer_phone, customer_address, order_note, payment_method, voucher_code, discount_amount, shipping_fee, total_amount, order_status) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-            mysqli_stmt_bind_param($stmt, 'sssssssiiis', $order_code, $customer_name, $customer_phone, $customer_address, $order_note, $clean_method, $voucher_code, $discount_int, $shipping_int, $total_int, $initial_status);
+            $stmt = mysqli_prepare($conn, 'INSERT INTO tb_orders (order_code, user_id, customer_name, customer_phone, customer_address, order_note, payment_method, voucher_code, discount_amount, shipping_fee, prep_minutes, delivery_minutes, total_amount, order_status) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+            mysqli_stmt_bind_param($stmt, 'sssssssiiiiis', $order_code, $customer_name, $customer_phone, $customer_address, $order_note, $clean_method, $voucher_code, $discount_int, $shipping_int, $prep_int, $deliv_int, $total_int, $initial_status);
         } else {
             $uid = (int)$user_id;
-            $stmt = mysqli_prepare($conn, 'INSERT INTO tb_orders (order_code, user_id, customer_name, customer_phone, customer_address, order_note, payment_method, voucher_code, discount_amount, shipping_fee, total_amount, order_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-            mysqli_stmt_bind_param($stmt, 'sissssssiiis', $order_code, $uid, $customer_name, $customer_phone, $customer_address, $order_note, $clean_method, $voucher_code, $discount_int, $shipping_int, $total_int, $initial_status);
+            $stmt = mysqli_prepare($conn, 'INSERT INTO tb_orders (order_code, user_id, customer_name, customer_phone, customer_address, order_note, payment_method, voucher_code, discount_amount, shipping_fee, prep_minutes, delivery_minutes, total_amount, order_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+            mysqli_stmt_bind_param($stmt, 'sissssssiiiiis', $order_code, $uid, $customer_name, $customer_phone, $customer_address, $order_note, $clean_method, $voucher_code, $discount_int, $shipping_int, $prep_int, $deliv_int, $total_int, $initial_status);
         }
         if (!$stmt || !mysqli_stmt_execute($stmt)) {
             throw new Exception('Không thể tạo đơn hàng.');
@@ -566,17 +595,33 @@ function calculate_cart_totals(&$sync_notices = []) {
     ];
 }
 
-function add_catering($fullname, $phone, $service_type, $meal_quantity, $serve_date, $location, $note, $user_id = null, $payment_method = 'QR', &$out_catering_id = null, $serve_time = '11:00', $member_rank = 'Không hạng') {
+function get_catering_selected_items($catering_row) {
+    if (empty($catering_row['selected_items_json'])) {
+        return [];
+    }
+    $decoded = json_decode((string)$catering_row['selected_items_json'], true);
+    return is_array($decoded) ? $decoded : [];
+}
+
+function add_catering($fullname, $phone, $service_type, $meal_quantity, $serve_date, $location, $note, $user_id = null, $payment_method = 'QR', &$out_catering_id = null, $serve_time = '11:00', $member_rank = 'Không hạng', $selected_items = [], $preset_pricing = null) {
     global $conn;
     connect_db();
     $qty = (int)$meal_quantity;
-    $pricing = calculate_catering_pricing($service_type, $qty, $member_rank);
-    $unit_price = (int)$pricing['unit_price'];
-    $discount_amount = (int)$pricing['discount_amount'];
-    $estimated_total = (int)$pricing['estimated_total'];
-    $deposit_amount = (int)$pricing['deposit_amount'];
-    $clean_method = normalize_payment_method($payment_method);
+    if (is_array($preset_pricing) && isset($preset_pricing['estimated_total'], $preset_pricing['deposit_amount'])) {
+        $unit_price = 0;
+        $discount_amount = (int)($preset_pricing['discount_amount'] ?? 0);
+        $estimated_total = (int)$preset_pricing['estimated_total'];
+        $deposit_amount = (int)$preset_pricing['deposit_amount'];
+    } else {
+        $pricing = calculate_catering_pricing($service_type, $qty, $member_rank);
+        $unit_price = (int)$pricing['unit_price'];
+        $discount_amount = (int)$pricing['discount_amount'];
+        $estimated_total = (int)$pricing['estimated_total'];
+        $deposit_amount = (int)$pricing['deposit_amount'];
+    }
+    $clean_method = 'QR';
     $clean_time = trim((string)$serve_time) !== '' ? trim((string)$serve_time) : '11:00';
+    $items_json = !empty($selected_items) ? json_encode(array_values($selected_items), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : '';
     $catering_code = 'TC' . random_int(100000, 999999);
     for ($retry = 0; $retry < 5; $retry++) {
         $chk_stmt = mysqli_prepare($conn, 'SELECT catering_id FROM tb_catering WHERE catering_code = ? LIMIT 1');
@@ -593,18 +638,18 @@ function add_catering($fullname, $phone, $service_type, $meal_quantity, $serve_d
     $status = 'Đã đặt cọc';
 
     if ($user_id === null) {
-        $stmt = mysqli_prepare($conn, 'INSERT INTO tb_catering (catering_code, user_id, fullname, phone, service_type, meal_quantity, unit_price, discount_amount, estimated_total, deposit_amount, payment_method, catering_status, serve_date, serve_time, location, note) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $stmt = mysqli_prepare($conn, 'INSERT INTO tb_catering (catering_code, user_id, fullname, phone, service_type, meal_quantity, unit_price, discount_amount, estimated_total, deposit_amount, payment_method, catering_status, serve_date, serve_time, location, selected_items_json, note) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
         if (!$stmt) {
             return false;
         }
-        mysqli_stmt_bind_param($stmt, 'ssssiiiiissssss', $catering_code, $fullname, $phone, $service_type, $qty, $unit_price, $discount_amount, $estimated_total, $deposit_amount, $clean_method, $status, $serve_date, $clean_time, $location, $note);
+        mysqli_stmt_bind_param($stmt, 'ssssiiiiisssssss', $catering_code, $fullname, $phone, $service_type, $qty, $unit_price, $discount_amount, $estimated_total, $deposit_amount, $clean_method, $status, $serve_date, $clean_time, $location, $items_json, $note);
     } else {
         $uid = (int)$user_id;
-        $stmt = mysqli_prepare($conn, 'INSERT INTO tb_catering (catering_code, user_id, fullname, phone, service_type, meal_quantity, unit_price, discount_amount, estimated_total, deposit_amount, payment_method, catering_status, serve_date, serve_time, location, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $stmt = mysqli_prepare($conn, 'INSERT INTO tb_catering (catering_code, user_id, fullname, phone, service_type, meal_quantity, unit_price, discount_amount, estimated_total, deposit_amount, payment_method, catering_status, serve_date, serve_time, location, selected_items_json, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
         if (!$stmt) {
             return false;
         }
-        mysqli_stmt_bind_param($stmt, 'sisssiiiiissssss', $catering_code, $uid, $fullname, $phone, $service_type, $qty, $unit_price, $discount_amount, $estimated_total, $deposit_amount, $clean_method, $status, $serve_date, $clean_time, $location, $note);
+        mysqli_stmt_bind_param($stmt, 'sisssiiiiisssssss', $catering_code, $uid, $fullname, $phone, $service_type, $qty, $unit_price, $discount_amount, $estimated_total, $deposit_amount, $clean_method, $status, $serve_date, $clean_time, $location, $items_json, $note);
     }
 
     $ok = mysqli_stmt_execute($stmt);
@@ -743,23 +788,24 @@ function get_all_catering() {
     return $rows;
 }
 
-function create_payment_code_request($request_type, $payment_method, $user_id, $customer_name, $customer_phone, $customer_email, $target_rank, $amount, $reference_code = '') {
+function create_payment_code_request($request_type, $payment_method, $user_id, $customer_name, $customer_phone, $customer_email, $target_rank, $amount, $reference_code = '', $billing_cycle = 'monthly') {
     global $conn;
     connect_db();
     $token = bin2hex(random_bytes(16));
     $verify_code = str_pad((string)random_int(0, 999999), 6, '0', STR_PAD_LEFT);
     $amt = (int)$amount;
     $clean_method = normalize_payment_method($payment_method);
+    $clean_cycle = normalize_billing_cycle($billing_cycle);
     if ($reference_code === '') {
         $reference_code = 'PAY-' . strtoupper(substr($token, 0, 8));
     }
 
     $uid_val = $user_id !== null ? (int)$user_id : null;
-    $stmt = mysqli_prepare($conn, "INSERT INTO tb_qr_requests (token, verify_code, request_type, payment_method, user_id, order_id, catering_id, reference_code, customer_name, customer_phone, customer_email, target_rank, amount, status, expires_at) VALUES (?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, 'pending', DATE_ADD(NOW(), INTERVAL 15 MINUTE))");
+    $stmt = mysqli_prepare($conn, "INSERT INTO tb_qr_requests (token, verify_code, request_type, payment_method, user_id, order_id, catering_id, reference_code, customer_name, customer_phone, customer_email, target_rank, billing_cycle, amount, status, expires_at) VALUES (?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, 'pending', DATE_ADD(NOW(), INTERVAL 15 MINUTE))");
     if (!$stmt) {
         return false;
     }
-    mysqli_stmt_bind_param($stmt, 'ssssisssssi', $token, $verify_code, $request_type, $clean_method, $uid_val, $reference_code, $customer_name, $customer_phone, $customer_email, $target_rank, $amt);
+    mysqli_stmt_bind_param($stmt, 'ssssissssssi', $token, $verify_code, $request_type, $clean_method, $uid_val, $reference_code, $customer_name, $customer_phone, $customer_email, $target_rank, $clean_cycle, $amt);
     $ok = mysqli_stmt_execute($stmt);
     $req_id = $ok ? (int)mysqli_insert_id($conn) : 0;
     mysqli_stmt_close($stmt);
@@ -789,7 +835,7 @@ function create_payment_code_request($request_type, $payment_method, $user_id, $
         . '<li><strong>Khách hàng:</strong> ' . htmlspecialchars($customer_name ?: 'Khách hàng') . '</li>'
         . '<li><strong>Số điện thoại:</strong> ' . htmlspecialchars($customer_phone ?: 'Không có') . '</li>'
         . '<li><strong>Gmail:</strong> ' . htmlspecialchars($customer_email ?: 'Không có') . '</li>'
-        . ($target_rank !== '' ? '<li><strong>Hạng đăng ký:</strong> ' . htmlspecialchars($target_rank) . '</li>' : '')
+        . ($target_rank !== '' ? '<li><strong>Hạng đăng ký:</strong> ' . htmlspecialchars($target_rank) . ' (' . htmlspecialchars(format_billing_cycle($clean_cycle)) . ')</li>' : '')
         . '<li><strong>Số tiền thanh toán:</strong> ' . number_format($amt, 0, ',', '.') . 'đ</li>'
         . '<li><strong>Hiệu lực:</strong> 15 phút kể từ lúc yêu cầu</li>'
         . '</ul>'
@@ -802,6 +848,7 @@ function create_payment_code_request($request_type, $payment_method, $user_id, $
         'token' => $token,
         'verify_code' => $verify_code,
         'reference_code' => $reference_code,
+        'billing_cycle' => $clean_cycle,
         'amount' => $amt,
         'payment_method' => $clean_method,
         'mail' => $mail_res
@@ -1115,12 +1162,18 @@ function approve_qr_request($token, $admin_note = '', &$err = '') {
             if (get_rank_level($u_row['member_rank'] ?? 'Không hạng') >= get_rank_level($rank)) {
                 throw new Exception('Tài khoản này đã đạt hạng "' . $u_row['member_rank'] . '" (cao hơn hoặc bằng "' . $rank . '"), không thể duyệt nâng cấp ngược.');
             }
-            $upd_rank = mysqli_prepare($conn, 'UPDATE users SET member_rank = ? WHERE user_id = ?');
-            mysqli_stmt_bind_param($upd_rank, 'si', $rank, $uid);
+            $cycle = normalize_billing_cycle($req['billing_cycle'] ?? 'monthly');
+            $expires_at = ($cycle === 'yearly')
+                ? date('Y-m-d H:i:s', strtotime('+1 year'))
+                : date('Y-m-d H:i:s', strtotime('+1 month'));
+            $upd_rank = mysqli_prepare($conn, 'UPDATE users SET member_rank = ?, member_billing_cycle = ?, member_expires_at = ? WHERE user_id = ?');
+            mysqli_stmt_bind_param($upd_rank, 'sssi', $rank, $cycle, $expires_at, $uid);
             mysqli_stmt_execute($upd_rank);
             mysqli_stmt_close($upd_rank);
             if (isset($_SESSION['user']) && (int)$_SESSION['user']['user_id'] === $uid) {
                 $_SESSION['user']['member_rank'] = $rank;
+                $_SESSION['user']['member_billing_cycle'] = $cycle;
+                $_SESSION['user']['member_expires_at'] = $expires_at;
             }
         }
 

@@ -341,6 +341,7 @@ ob_start();
                                 </div>
                                 <p><strong>Tổng tiền:</strong> <?= number_format((int)$po['total_amount'], 0, ',', '.') ?>đ (<?= htmlspecialchars(format_payment_method($po['payment_method'])) ?>)</p>
                                 <p><strong>Địa chỉ:</strong> <?= htmlspecialchars($po['customer_address']) ?></p>
+                                <p><small style="color:#0284c7;font-weight:600;"><i class="fa-solid fa-clock"></i> <?= htmlspecialchars(format_order_eta_text($po)) ?></small></p>
                                 <p><small>Thời gian: <?= htmlspecialchars($po['created_at']) ?></small></p>
                             </div>
                         <?php endforeach; ?>
@@ -360,6 +361,7 @@ ob_start();
                                 </div>
                                 <p><strong>Tổng tiền:</strong> <?= number_format((int)$so['total_amount'], 0, ',', '.') ?>đ (<?= htmlspecialchars(format_payment_method($so['payment_method'])) ?>)</p>
                                 <p><strong>Địa chỉ:</strong> <?= htmlspecialchars($so['customer_address']) ?></p>
+                                <p><small style="color:#0284c7;font-weight:600;"><i class="fa-solid fa-clock"></i> <?= htmlspecialchars(format_order_eta_text($so)) ?></small></p>
                                 <p><small>Thời gian: <?= htmlspecialchars($so['created_at']) ?></small></p>
                             </div>
                         <?php endforeach; ?>
@@ -401,8 +403,16 @@ ob_start();
 
             <div class="form-group">
                 <label for="diachi">Địa chỉ giao hàng chi tiết<span>*</span></label>
-                <input type="text" id="diachi" name="diachi" value="<?= htmlspecialchars($data['diachi']) ?>" placeholder="Nhập địa chỉ">
+                <input type="text" id="diachi" name="diachi" value="<?= htmlspecialchars($data['diachi']) ?>" placeholder="VD: 48 Lạch Tray, Ngô Quyền, Hải Phòng" oninput="updateOrderEtaPreview()">
                 <?php if (!empty($errors['diachi'])): ?><span style="color:red"><?= htmlspecialchars($errors['diachi']) ?></span><?php endif; ?>
+                <?php
+                    $cart_total_qty = 0;
+                    foreach ($_SESSION['cart'] as $ci) { $cart_total_qty += max(1, (int)$ci['quantity']); }
+                    $init_eta = estimate_order_times($data['diachi'], $cart_total_qty);
+                ?>
+                <div id="cart-eta-preview" data-qty="<?= (int)$cart_total_qty ?>" style="margin-top:6px;padding:8px 10px;border-radius:8px;background:#f0f9ff;border:1px solid #bae6fd;color:#0369a1;font-size:13px;font-weight:600;">
+                    <i class="fa-solid fa-clock"></i> Chuẩn bị: <?= (int)$init_eta['prep_minutes'] ?> phút • Giao hàng: <?= (int)$init_eta['delivery_minutes'] ?> phút • Dự kiến <strong><?= (int)$init_eta['total_minutes'] ?> phút</strong> đến
+                </div>
             </div>
 
             <div class="form-group">
@@ -479,6 +489,30 @@ function toggleCartQR() {
     if (otpInput) otpInput.required = isQr;
 }
 toggleCartQR();
+
+function updateOrderEtaPreview() {
+    var el = document.getElementById('cart-eta-preview');
+    var addrEl = document.getElementById('diachi');
+    if (!el || !addrEl) return;
+    var qty = parseInt(el.getAttribute('data-qty') || '1', 10);
+    if (isNaN(qty) || qty < 1) qty = 1;
+    var prep = Math.min(30, 10 + Math.max(0, qty - 1) * 2);
+    var addr = (addrEl.value || '').toLowerCase();
+    var centerKws = ['ngô quyền','ngo quyen','hồng bàng','hong bang','lê chân','le chan','lạch tray','lach tray','minh khai','cầu đất','cau dat','trần phú','tran phu','tô hiệu','to hieu','hoàng văn thụ','hoang van thu','điện biên phủ','dien bien phu','trần nguyên hãn','tran nguyen han','gia viên','gia vien','hàng kênh','hang kenh','lam sơn','lam son','trần bình trọng','tran binh trong'];
+    var outerKws = ['hải an','hai an','kiến an','kien an','dương kinh','duong kinh','đồ sơn','do son','lê hồng phong','le hong phong','ngô gia tự','ngo gia tu','văn cao','van cao','đình vũ','dinh vu','phủ thượng đoạn','phu thuong doan'];
+    var subKws = ['thủy nguyên','thuy nguyen','an dương','an duong','an lão','an lao','kiến thụy','kien thuy','tiên lãng','tien lang','vĩnh bảo','vinh bao','cát hải','cat hai','cát bà','cat ba'];
+    var deliv = 20;
+    if (subKws.some(function(k){ return addr.indexOf(k) !== -1; })) {
+        deliv = 40;
+    } else if (outerKws.some(function(k){ return addr.indexOf(k) !== -1; })) {
+        deliv = 25;
+    } else if (centerKws.some(function(k){ return addr.indexOf(k) !== -1; })) {
+        deliv = 15;
+    }
+    var total = prep + deliv;
+    el.innerHTML = '<i class="fa-solid fa-clock"></i> Chuẩn bị: ' + prep + ' phút • Giao hàng: ' + deliv + ' phút • Dự kiến <strong>' + total + ' phút</strong> đến';
+}
+updateOrderEtaPreview();
 
 function startSendCodeCooldown(btn, seconds, defaultHtml) {
     if (!btn) return;

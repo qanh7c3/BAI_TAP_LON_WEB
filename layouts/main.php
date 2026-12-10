@@ -303,31 +303,14 @@ if (!empty($_SESSION['cart'])) {
                 }
 
                 if (st === 'Đã giao' || st === 'Hoàn thành') {
-                    span.textContent = 'Đã giao thành công (dự tính tổng: ' + total + ' phút = ' + prep + 'p làm + ' + deliv + 'p giao)';
+                    span.textContent = 'Đã giao (dự tính tổng: ' + total + ' phút)';
                     return;
                 }
                 if (st === 'Đã hủy') {
                     span.textContent = 'Đơn hàng đã hủy';
                     return;
                 }
-                if (st === 'Đã đến') {
-                    span.textContent = 'Tài xế đã đến điểm giao! Vui lòng ra nhận hàng (dự tính tổng: ' + total + ' phút)';
-                    return;
-                }
-
-                var diff = etaTs - nowSec;
-                var remainText = '';
-                if (diff > 0) {
-                    remainText = 'Còn ' + formatMmSs(diff) + ' (dự kiến lúc ' + etaHm + ')';
-                } else {
-                    remainText = (st === 'Sắp đến') ? 'Sắp giao tới nơi (chỉ còn ít phút)' : 'Đang hoàn tất giao hàng (dự kiến lúc ' + etaHm + ')';
-                }
-
-                if (st === 'Sắp đến') {
-                    span.textContent = 'Dự tính tổng: ' + total + ' phút • Tài xế sắp đến — ' + remainText;
-                } else {
-                    span.textContent = 'Dự tính tổng: ' + total + ' phút (chuẩn bị ' + prep + 'p + giao ' + deliv + 'p) • ' + remainText;
-                }
+                span.textContent = 'Dự tính tổng: ' + total + ' phút';
             });
         }
         document.addEventListener('DOMContentLoaded', function() {

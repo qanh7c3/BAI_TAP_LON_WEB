@@ -52,27 +52,12 @@ function format_order_eta_text($order) {
     $total = $prep + $deliv;
     $status = (string)($order['order_status'] ?? '');
     if ($status === 'Đã giao' || $status === 'Hoàn thành') {
-        return "Đã giao thành công (dự tính tổng: {$total} phút = chuẩn bị {$prep}p + giao {$deliv}p)";
+        return "Đã giao (dự tính tổng: {$total} phút)";
     }
     if ($status === 'Đã hủy') {
         return "Đơn hàng đã hủy";
     }
-    if ($status === 'Đã đến') {
-        return "Tài xế đã đến điểm giao! Vui lòng ra nhận hàng (dự tính tổng: {$total} phút)";
-    }
-    if ($status === 'Sắp đến') {
-        return "Dự tính tổng: {$total} phút • Tài xế sắp đến nơi (còn vài phút)";
-    }
-    if ($status === 'Đang giao') {
-        return "Dự tính tổng: {$total} phút (chuẩn bị {$prep}p + giao {$deliv}p) • Đang giao hàng";
-    }
-    if ($status === 'Đã lấy đơn') {
-        return "Dự tính tổng: {$total} phút • Tài xế đã lấy đơn và chuẩn bị xuất phát";
-    }
-    if ($status === 'Đang làm' || $status === 'Đang chuẩn bị') {
-        return "Dự tính tổng: {$total} phút (chuẩn bị {$prep}p + giao {$deliv}p) • Quán đang làm món";
-    }
-    return "Dự tính tổng: {$total} phút (chuẩn bị {$prep}p + giao {$deliv}p)";
+    return "Dự tính tổng: {$total} phút";
 }
 
 function normalize_order_step_status($status) {
